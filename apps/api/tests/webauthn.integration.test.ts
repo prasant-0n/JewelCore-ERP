@@ -155,7 +155,7 @@ describe("Real FIDO2 / WebAuthn Attestation & Assertion API (Phase B)", () => {
     const user = await createUser({
       organizationId: orgId,
       email: "webauthn_phaseb@jewelcore.local",
-      passwordHash: "argon2_placeholder",
+      passwordHash: "$argon2id$v=19$fake",
       firstName: "Asha",
       lastName: "Vault",
       isActive: true,

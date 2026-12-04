@@ -19,5 +19,6 @@ regexes = [
   '''JewelCore@2026''',
   '''jewelcore_dev''',
   '''jewelcore-test-jwt-secret-key-32-chars-long!''',
+  '''argon2_placeholder''',
   '''0192e3[0-9a-f-]{30}''',
 ]
