@@ -11,6 +11,7 @@ COPY apps/ ./apps/
 
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter "@jewelcore/shared" run build
+RUN pnpm --filter "@jewelcore/database" run build
 RUN pnpm --filter "@jewelcore/worker" run build
 
 FROM base AS runner

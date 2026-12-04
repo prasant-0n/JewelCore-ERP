@@ -18,9 +18,38 @@ services:
         value: 10000
       - key: DATABASE_URL
         sync: false
+      - key: REDIS_HOST
+        sync: false
+      - key: REDIS_PORT
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGIN
         value: "*"
+      - key: LOG_LEVEL
+        value: info
+
+  # ==============================================================================
+  # JewelCore ERP - BullMQ Background Worker & Postgres Outbox Relay
+  # ==============================================================================
+  - type: worker
+    name: jewelcore-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @jewelcore/shared build && pnpm --filter @jewelcore/database build && pnpm --filter @jewelcore/worker build
+    startCommand: node apps/worker/dist/index.js
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: OUTBOX_POLL_INTERVAL_MS
+        value: 2000
+      - key: OUTBOX_BATCH_SIZE
+        value: 50
       - key: LOG_LEVEL
         value: info

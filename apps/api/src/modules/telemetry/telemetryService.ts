@@ -1,6 +1,39 @@
+import net from "node:net";
+import { randomInt } from "node:crypto";
 import type { Response } from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Server } from "http";
+
+export interface ParsedMtSicsReading {
+  weightGrams: number;
+  unit: string;
+  isStable: boolean;
+  rawLine: string;
+}
+
+/**
+ * Parses a standard Mettler Toledo MT-SICS balance frame (e.g. "S S     12.452 g" or "S D      5.120 g").
+ */
+export function parseMtSicsWeightResponse(
+  rawLine: string,
+): ParsedMtSicsReading | null {
+  const match = rawLine
+    .trim()
+    .match(/^S\s+([SD])\s+([+-]?\d+(?:\.\d+)?)\s+([a-zA-Z]+)$/i);
+  if (!match) return null;
+
+  const stabilityFlag = match[1]!.toUpperCase();
+  const weightGrams = Number(match[2]);
+  const unit = match[3]!;
+  if (!Number.isFinite(weightGrams)) return null;
+
+  return {
+    weightGrams: Number(weightGrams.toFixed(4)),
+    unit,
+    isStable: stabilityFlag === "S",
+    rawLine: rawLine.trim(),
+  };
+}
 
 export interface ScaleReading {
   deviceId: string;
@@ -55,6 +88,7 @@ export interface StockApprovalBroadcastEvent {
 }
 
 export interface HardwareStatus {
+  mode: "HARDWARE_BRIDGE" | "SIMULATED";
   mettlerToledoScale: {
     status: "CONNECTED" | "OFFLINE";
     model: string;
@@ -84,6 +118,12 @@ class TelemetryService {
   // Hardware state
   private currentWeight: number = 1000.042;
   private currentTare: number = 0.0;
+  private currentIsStable: boolean = true;
+  private currentDeviceId: string = "METTLER-TOLEDO-XP205";
+  private currentPortLabel: string =
+    process.env.SCALE_BRIDGE_HOST
+      ? `${process.env.SCALE_BRIDGE_HOST}:${process.env.SCALE_BRIDGE_PORT || "8001"}`
+      : "/dev/ttyUSB0 (RS-232)";
   private currentGoldRate: number = 7450.0;
   private currentSilverRate: number = 88200.0;
 
@@ -167,9 +207,86 @@ class TelemetryService {
 
   public setSimulatedWeight(grams: number): ScaleReading {
     this.currentWeight = Number(grams.toFixed(4));
+    this.currentIsStable = true;
     const reading = this.getScaleReading();
     this.broadcast("scale:reading", reading);
     return reading;
+  }
+
+  public setLiveScaleReading(params: {
+    weightGrams: number;
+    tareGrams?: number;
+    isStable?: boolean;
+    deviceId?: string;
+    portLabel?: string;
+  }): ScaleReading {
+    this.currentWeight = Number(params.weightGrams.toFixed(4));
+    if (typeof params.tareGrams === "number") {
+      this.currentTare = Number(params.tareGrams.toFixed(4));
+    }
+    this.currentIsStable = params.isStable ?? true;
+    if (params.deviceId) {
+      this.currentDeviceId = params.deviceId;
+    }
+    if (params.portLabel) {
+      this.currentPortLabel = params.portLabel;
+    }
+    const reading = this.getScaleReading();
+    this.broadcast("scale:reading", reading);
+    return reading;
+  }
+
+  public async pollScaleBridge(override?: {
+    host?: string;
+    port?: number;
+    timeoutMs?: number;
+  }): Promise<ScaleReading> {
+    const host = override?.host ?? process.env.SCALE_BRIDGE_HOST;
+    const port =
+      override?.port ??
+      (process.env.SCALE_BRIDGE_PORT
+        ? Number(process.env.SCALE_BRIDGE_PORT)
+        : 8001);
+    const timeoutMs = override?.timeoutMs ?? 2500;
+
+    if (!host) {
+      return this.getScaleReading();
+    }
+
+    const rawFrame = await new Promise<string>((resolve, reject) => {
+      let buffer = "";
+      const socket = net.createConnection({ host, port }, () => {
+        socket.write("SI\r\n");
+      });
+      socket.setTimeout(timeoutMs);
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        if (buffer.includes("\n")) {
+          socket.destroy();
+          resolve(buffer);
+        }
+      });
+      socket.once("end", () => resolve(buffer));
+      socket.once("timeout", () => {
+        socket.destroy();
+        reject(new Error(`Scale bridge timeout (${host}:${port})`));
+      });
+      socket.once("error", (err) => {
+        socket.destroy();
+        reject(err);
+      });
+    });
+
+    const parsed = parseMtSicsWeightResponse(rawFrame.split(/\r?\n/)[0] ?? "");
+    if (!parsed) {
+      throw new Error(`Unrecognized MT-SICS response from scale bridge: ${rawFrame}`);
+    }
+
+    return this.setLiveScaleReading({
+      weightGrams: parsed.weightGrams,
+      isStable: parsed.isStable,
+      portLabel: `${host}:${port} (MT-SICS)`,
+    });
   }
 
   public triggerRfidSweep(trayId: string = "tray-01"): {
@@ -247,11 +364,15 @@ class TelemetryService {
 
   public getStatus(): HardwareStatus {
     const now = new Date().toISOString();
+    const hasHardwareBridge = Boolean(
+      process.env.SCALE_BRIDGE_HOST || process.env.RFID_READER_HOST,
+    );
     return {
+      mode: hasHardwareBridge ? "HARDWARE_BRIDGE" : "SIMULATED",
       mettlerToledoScale: {
         status: "CONNECTED",
         model: "Mettler Toledo XP205 Precision Balance (0.0001g)",
-        port: "/dev/ttyUSB0 (RS-232)",
+        port: this.currentPortLabel,
         baudRate: 9600,
         lastHeartbeat: now,
       },
@@ -272,10 +393,10 @@ class TelemetryService {
 
   public getScaleReading(): ScaleReading {
     return {
-      deviceId: "METTLER-TOLEDO-XP205",
+      deviceId: this.currentDeviceId,
       weightGrams: Number(this.currentWeight.toFixed(4)),
       unit: "g",
-      isStable: true,
+      isStable: this.currentIsStable,
       tareGrams: Number(this.currentTare.toFixed(4)),
       timestamp: new Date().toISOString(),
     };
@@ -347,6 +468,17 @@ class TelemetryService {
       this.tareScale();
     } else if (msg.action === "set_weight" && typeof msg.grams === "number") {
       this.setSimulatedWeight(msg.grams);
+    } else if (
+      msg.action === "hardware_reading" &&
+      typeof msg.weightGrams === "number"
+    ) {
+      this.setLiveScaleReading({
+        weightGrams: msg.weightGrams,
+        tareGrams: typeof msg.tareGrams === "number" ? msg.tareGrams : undefined,
+        isStable: typeof msg.isStable === "boolean" ? msg.isStable : true,
+        deviceId: typeof msg.deviceId === "string" ? msg.deviceId : undefined,
+        portLabel: typeof msg.portLabel === "string" ? msg.portLabel : undefined,
+      });
     } else if (msg.action === "trigger_sweep") {
       this.triggerRfidSweep(msg.trayId);
     } else if (msg.action === "sign_quorum" && msg.event) {
@@ -368,7 +500,7 @@ class TelemetryService {
     // Emit periodic bullion ticks and scale telemetry every 4 seconds
     this.intervalId = setInterval(() => {
       // Subtle spot price micro-fluctuation (+/- 1.50 INR)
-      const tickDelta = (Math.random() - 0.48) * 2.5;
+      const tickDelta = (randomInt(-120, 126)) / 100;
       this.currentGoldRate = Math.max(
         7300,
         Math.min(7600, this.currentGoldRate + tickDelta),

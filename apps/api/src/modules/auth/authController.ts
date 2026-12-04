@@ -5,6 +5,8 @@ import {
   changePasswordSchema,
   createIamAuditEventSchema,
   registerPasskeySchema,
+  webAuthnVerifyRegistrationSchema,
+  webAuthnVerifyAssertionSchema,
   simulateNetworkIpSchema,
   stepUpVerificationSchema,
   breakGlassActivationSchema,
@@ -26,6 +28,10 @@ import {
   getUserPasskeys,
   registerUserPasskey,
   revokeUserPasskey,
+  generateWebAuthnRegistrationOptions,
+  verifyAndRegisterWebAuthnPasskey,
+  generateWebAuthnAssertionOptions,
+  verifyWebAuthnAssertion,
   getWorkstationNetworkProfile,
   simulateWorkstationNetworkIp,
   verifyStepUpService,
@@ -455,6 +461,104 @@ export async function revokePasskeyHandler(
         message: "FIDO2 hardware passkey revoked successfully",
         revokedId: passkeyId,
       },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getWebAuthnRegistrationOptionsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const claims = getRequestClaims(req);
+    const originHeader =
+      typeof req.headers.origin === "string"
+        ? req.headers.origin
+        : typeof req.headers.referer === "string"
+          ? req.headers.referer
+          : undefined;
+
+    const options = await generateWebAuthnRegistrationOptions(
+      claims.userId,
+      claims.email,
+      originHeader,
+    );
+
+    res.status(200).json({
+      data: options,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyWebAuthnRegistrationHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const claims = getRequestClaims(req);
+    const validated = webAuthnVerifyRegistrationSchema.parse(req.body);
+    const passkey = await verifyAndRegisterWebAuthnPasskey(
+      claims.userId,
+      validated,
+    );
+
+    res.status(201).json({
+      data: passkey,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getWebAuthnAssertionOptionsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const claims = getRequestClaims(req);
+    const originHeader =
+      typeof req.headers.origin === "string"
+        ? req.headers.origin
+        : typeof req.headers.referer === "string"
+          ? req.headers.referer
+          : undefined;
+
+    const options = await generateWebAuthnAssertionOptions(
+      claims.userId,
+      originHeader,
+    );
+
+    res.status(200).json({
+      data: options,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyWebAuthnAssertionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const claims = getRequestClaims(req);
+    const validated = webAuthnVerifyAssertionSchema.parse(req.body);
+    const result = await verifyWebAuthnAssertion(claims.userId, validated);
+
+    res.status(200).json({
+      data: result,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

@@ -30,6 +30,8 @@ import {
 import {
   executeRfidJobWorker,
   SimulatedRfidPrinterAdapter,
+  createDefaultRfidPrinterAdapter,
+  type RfidPrinterAdapter,
 } from "./rfidPrinterAdapter.js";
 
 const UUID_REGEX =
@@ -612,13 +614,14 @@ export async function processRfidJobHandler(
       throw new BadRequestError("Organization context is required");
     }
 
-    let printerAdapter: SimulatedRfidPrinterAdapter | undefined;
+    let printerAdapter: RfidPrinterAdapter = createDefaultRfidPrinterAdapter();
     if (typeof req.body?.simulateFailures === "number") {
-      printerAdapter = new SimulatedRfidPrinterAdapter();
-      printerAdapter.simulateTransientFailures(
+      const sim = new SimulatedRfidPrinterAdapter();
+      sim.simulateTransientFailures(
         req.body.simulateFailures,
         req.body.errorMessage,
       );
+      printerAdapter = sim;
     }
 
     const job = await executeRfidJobWorker(id, orgId, {

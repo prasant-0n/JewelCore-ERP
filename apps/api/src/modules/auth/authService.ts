@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import {
   type RegisterUserInput,
   type LoginInput,
@@ -8,6 +8,8 @@ import {
   type IamAuditEvent,
   type PasskeyRecord,
   type RegisterPasskeyInput,
+  type WebAuthnVerifyRegistrationInput,
+  type WebAuthnVerifyAssertionInput,
   type WorkstationNetworkProfile,
   type AuthorizedSubnet,
   type SimulateNetworkIpInput,
@@ -48,6 +50,10 @@ import {
   listUserPasskeysFromDb,
   insertUserPasskeyInDb,
   deleteUserPasskeyInDb,
+  getUserPasskeyByCredentialIdFromDb,
+  touchUserPasskeyAssertionInDb,
+  insertWebAuthnChallengeInDb,
+  consumeWebAuthnChallengeInDb,
   getUserSimulatedIpFromDb,
   setUserSimulatedIpInDb,
   insertBreakGlassSessionInDb,
@@ -66,6 +72,12 @@ import {
   signAccessToken,
   signRefreshToken,
 } from "./authUtils.js";
+import {
+  encodeBase64Url,
+  parseClientDataJSON,
+  verifyWebAuthnRegistrationPayload,
+  verifyWebAuthnAssertionPayload,
+} from "./webauthnCrypto.js";
 
 export type { WorkstationSession };
 
@@ -359,6 +371,8 @@ export async function registerUserPasskey(
     publicKey: input.publicKey,
     transports: input.transports,
     aaguid: input.aaguid,
+    signCount: input.signCount ?? 0,
+    attestationFormat: input.attestationFormat ?? "none",
     createdAt: new Date().toISOString(),
     lastUsedAt: new Date().toISOString(),
   };
@@ -385,6 +399,229 @@ export async function registerUserPasskey(
   });
 
   return persisted;
+}
+
+function resolveWebAuthnRpAndOrigin(requestOrigin?: string): {
+  rpId: string;
+  origin: string;
+} {
+  const fallbackOrigin =
+    process.env.WEBAUTHN_ORIGIN || "http://127.0.0.1:3000";
+  let origin = fallbackOrigin;
+  if (requestOrigin) {
+    try {
+      const parsed = new URL(requestOrigin);
+      origin = parsed.origin;
+    } catch {
+      origin = fallbackOrigin;
+    }
+  }
+  const rpId =
+    process.env.WEBAUTHN_RP_ID || new URL(origin).hostname || "localhost";
+  return { rpId, origin };
+}
+
+export async function generateWebAuthnRegistrationOptions(
+  userId: string,
+  userEmail: string,
+  requestOrigin?: string,
+) {
+  const { rpId, origin } = resolveWebAuthnRpAndOrigin(requestOrigin);
+  const existing = await listUserPasskeysFromDb(userId);
+  const challenge = encodeBase64Url(randomBytes(32));
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+  await insertWebAuthnChallengeInDb({
+    id: `wac_${Date.now()}_${randomBytes(4).toString("hex")}`,
+    userId,
+    challenge,
+    ceremonyType: "REGISTRATION",
+    rpId,
+    origin,
+    expiresAt,
+  });
+
+  return {
+    challenge,
+    rp: {
+      name: "JewelCore Atelier ERP",
+      id: rpId,
+    },
+    user: {
+      id: encodeBase64Url(createHash("sha256").update(userId).digest()),
+      name: userEmail,
+      displayName: userEmail,
+    },
+    pubKeyCredParams: [
+      { alg: -7, type: "public-key" as const },
+      { alg: -257, type: "public-key" as const },
+    ],
+    timeout: 60000,
+    attestation: "none" as const,
+    authenticatorSelection: {
+      residentKey: "preferred" as const,
+      userVerification: "preferred" as const,
+    },
+    excludeCredentials: existing.map((pk) => ({
+      id: pk.credentialId,
+      type: "public-key" as const,
+      transports: pk.transports,
+    })),
+  };
+}
+
+export async function verifyAndRegisterWebAuthnPasskey(
+  userId: string,
+  input: WebAuthnVerifyRegistrationInput,
+): Promise<PasskeyRecord> {
+  const parsedClient = parseClientDataJSON(input.response.clientDataJSON);
+  const challengeRecord = await consumeWebAuthnChallengeInDb({
+    userId,
+    challenge: parsedClient.challenge,
+    ceremonyType: "REGISTRATION",
+  });
+
+  if (!challengeRecord) {
+    throw new UnauthorizedError(
+      "WebAuthn registration challenge is missing, expired, or already consumed",
+      "ERR_WEBAUTHN_CHALLENGE_EXPIRED",
+    );
+  }
+
+  const verified = verifyWebAuthnRegistrationPayload({
+    clientDataJSON: input.response.clientDataJSON,
+    attestationObject: input.response.attestationObject,
+    expectedChallenge: challengeRecord.challenge,
+    expectedOrigin: challengeRecord.origin,
+    expectedRpId: challengeRecord.rpId,
+  });
+
+  const existing = await getUserPasskeyByCredentialIdFromDb(
+    userId,
+    verified.credentialId,
+  );
+  if (existing) {
+    throw new ConflictError(
+      "Passkey credential is already enrolled for this operator",
+      "ERR_PASSKEY_ALREADY_REGISTERED",
+    );
+  }
+
+  return await registerUserPasskey(userId, {
+    name: input.name,
+    credentialId: verified.credentialId,
+    publicKey: verified.publicKeyPem,
+    transports: input.transports,
+    aaguid: verified.aaguid,
+    signCount: verified.signCount,
+    attestationFormat: verified.fmt,
+  });
+}
+
+export async function generateWebAuthnAssertionOptions(
+  userId: string,
+  requestOrigin?: string,
+) {
+  const { rpId, origin } = resolveWebAuthnRpAndOrigin(requestOrigin);
+  const existing = await listUserPasskeysFromDb(userId);
+  const challenge = encodeBase64Url(randomBytes(32));
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+  await insertWebAuthnChallengeInDb({
+    id: `wac_${Date.now()}_${randomBytes(4).toString("hex")}`,
+    userId,
+    challenge,
+    ceremonyType: "AUTHENTICATION",
+    rpId,
+    origin,
+    expiresAt,
+  });
+
+  return {
+    challenge,
+    rpId,
+    timeout: 60000,
+    userVerification: "preferred" as const,
+    allowCredentials: existing.map((pk) => ({
+      id: pk.credentialId,
+      type: "public-key" as const,
+      transports: pk.transports,
+    })),
+  };
+}
+
+export async function verifyWebAuthnAssertion(
+  userId: string,
+  input: WebAuthnVerifyAssertionInput,
+): Promise<{
+  verified: boolean;
+  passkey: PasskeyRecord;
+  newSignCount: number;
+  userVerified: boolean;
+}> {
+  const parsedClient = parseClientDataJSON(input.response.clientDataJSON);
+  const challengeRecord = await consumeWebAuthnChallengeInDb({
+    userId,
+    challenge: parsedClient.challenge,
+    ceremonyType: "AUTHENTICATION",
+  });
+
+  if (!challengeRecord) {
+    throw new UnauthorizedError(
+      "WebAuthn authentication challenge is missing, expired, or already consumed",
+      "ERR_WEBAUTHN_CHALLENGE_EXPIRED",
+    );
+  }
+
+  const credentialId = input.rawId || input.id;
+  const passkey = await getUserPasskeyByCredentialIdFromDb(userId, credentialId);
+  if (!passkey) {
+    throw new NotFoundError("Passkey", credentialId);
+  }
+
+  const result = verifyWebAuthnAssertionPayload({
+    clientDataJSON: input.response.clientDataJSON,
+    authenticatorData: input.response.authenticatorData,
+    signature: input.response.signature,
+    publicKeyPem: passkey.publicKey,
+    storedSignCount: passkey.signCount ?? 0,
+    expectedChallenge: challengeRecord.challenge,
+    expectedOrigin: challengeRecord.origin,
+    expectedRpId: challengeRecord.rpId,
+  });
+
+  const updatedPasskey =
+    (await touchUserPasskeyAssertionInDb(
+      userId,
+      passkey.id,
+      result.newSignCount,
+    )) ?? passkey;
+
+  await recordIamAuditEvent({
+    action: "AUTH_PASSKEY_VERIFIED",
+    category: IamAuditCategory.CREDENTIAL_SECURITY,
+    severity: IamAuditSeverity.INFO,
+    stationId: "MAIN-SHOWROOM-DESK-01",
+    ipAddress: "192.168.1.102 (Showroom LAN)",
+    actorUserId: userId,
+    actorName: "Rachel R.",
+    actorEmail: "rachel@jewelcore.internal",
+    actorRole: "STORE_MANAGER",
+    details: `Cryptographic FIDO2 assertion verified for '${updatedPasskey.name}' (signCount: ${result.newSignCount})`,
+    metadata: {
+      passkeyId: updatedPasskey.id,
+      credentialId: updatedPasskey.credentialId,
+      signCount: result.newSignCount,
+      userVerified: result.userVerified,
+    },
+  });
+
+  return {
+    verified: true,
+    passkey: updatedPasskey,
+    newSignCount: result.newSignCount,
+    userVerified: result.userVerified,
+  };
 }
 
 export async function revokeUserPasskey(

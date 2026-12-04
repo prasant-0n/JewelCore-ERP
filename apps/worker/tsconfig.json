@@ -5,6 +5,9 @@
     "rootDir": "./src",
     "composite": true
   },
-  "references": [{ "path": "../../packages/shared" }],
+  "references": [
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/database" }
+  ],
   "include": ["src/**/*"]
 }

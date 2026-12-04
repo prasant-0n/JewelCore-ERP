@@ -10,12 +10,16 @@ export const workerConfigSchema = z.object({
   REDIS_HOST: z.string().min(1).default("127.0.0.1"),
   REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6380),
   REDIS_PASSWORD: z.string().optional(),
+  REDIS_URL: z.string().optional(),
   REDIS_DB: z.coerce.number().int().min(0).max(15).default(0),
   REDIS_TLS: z
     .enum(["true", "false"])
     .transform((val) => val === "true")
     .default("false"),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(200).max(60000).default(2000),
+  OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  OUTBOX_MAX_RETRIES: z.coerce.number().int().min(1).max(20).default(5),
 });
 
 export type WorkerConfig = z.infer<typeof workerConfigSchema>;

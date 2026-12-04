@@ -415,6 +415,8 @@ export interface PasskeyRecord {
   publicKey: string;
   transports: Array<"usb" | "nfc" | "ble" | "internal">;
   aaguid: string;
+  signCount?: number;
+  attestationFormat?: string;
   createdAt: string;
   lastUsedAt: string | null;
 }
@@ -427,9 +429,43 @@ export const registerPasskeySchema = z.object({
     .array(z.enum(["usb", "nfc", "ble", "internal"]))
     .default(["usb"]),
   aaguid: z.string().default("00000000-0000-0000-0000-000000000000"),
+  signCount: z.number().int().nonnegative().optional(),
+  attestationFormat: z.string().max(40).optional(),
 });
 
 export type RegisterPasskeyInput = z.infer<typeof registerPasskeySchema>;
+
+export const webAuthnVerifyRegistrationSchema = z.object({
+  name: z.string().min(1, "Passkey name is required").max(60),
+  id: z.string().min(1),
+  rawId: z.string().min(1),
+  transports: z
+    .array(z.enum(["usb", "nfc", "ble", "internal"]))
+    .default(["usb"]),
+  response: z.object({
+    clientDataJSON: z.string().min(1),
+    attestationObject: z.string().min(1),
+  }),
+});
+
+export type WebAuthnVerifyRegistrationInput = z.infer<
+  typeof webAuthnVerifyRegistrationSchema
+>;
+
+export const webAuthnVerifyAssertionSchema = z.object({
+  id: z.string().min(1),
+  rawId: z.string().optional(),
+  response: z.object({
+    clientDataJSON: z.string().min(1),
+    authenticatorData: z.string().min(1),
+    signature: z.string().min(1),
+    userHandle: z.string().nullable().optional(),
+  }),
+});
+
+export type WebAuthnVerifyAssertionInput = z.infer<
+  typeof webAuthnVerifyAssertionSchema
+>;
 
 /**
  * Showroom Workstation Network Perimeter & Geofence (Milestone 6)

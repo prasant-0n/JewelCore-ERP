@@ -402,6 +402,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@jewelcore/database':
+        specifier: workspace:*
+        version: link:../../packages/database
       '@jewelcore/shared':
         specifier: workspace:*
         version: link:../../packages/shared

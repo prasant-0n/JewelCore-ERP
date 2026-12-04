@@ -46,6 +46,49 @@ export function simulateWeightHandler(req: Request, res: Response): void {
   });
 }
 
+export async function ingestScaleReadingHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (typeof req.body?.weightGrams === "number") {
+    const reading = telemetryService.setLiveScaleReading({
+      weightGrams: req.body.weightGrams,
+      tareGrams:
+        typeof req.body.tareGrams === "number" ? req.body.tareGrams : undefined,
+      isStable:
+        typeof req.body.isStable === "boolean" ? req.body.isStable : true,
+      deviceId:
+        typeof req.body.deviceId === "string" ? req.body.deviceId : undefined,
+      portLabel:
+        typeof req.body.portLabel === "string" ? req.body.portLabel : undefined,
+    });
+    res.status(200).json({
+      message: "Live hardware scale reading ingested",
+      data: reading,
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
+  try {
+    const reading = await telemetryService.pollScaleBridge();
+    res.status(200).json({
+      message: "Scale reading synchronized from hardware bridge",
+      data: reading,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: unknown) {
+    res.status(502).json({
+      message:
+        err instanceof Error
+          ? err.message
+          : "Failed to poll hardware scale bridge",
+      data: telemetryService.getScaleReading(),
+      timestamp: new Date().toISOString(),
+    });
+  }
+}
+
 export function triggerRfidSweepHandler(req: Request, res: Response): void {
   const trayId = String(req.body?.trayId ?? "tray-01");
   const result = telemetryService.triggerRfidSweep(trayId);

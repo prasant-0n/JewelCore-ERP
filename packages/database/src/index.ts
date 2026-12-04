@@ -60,3 +60,4 @@ export * from "./repositories/huidRepository.js";
 export * from "./repositories/itc04Repository.js";
 export * from "./repositories/authSecurityRepository.js";
 export * from "./repositories/vipPortfolioRepository.js";
+export * from "./repositories/outboxRepository.js";

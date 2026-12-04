@@ -11,10 +11,34 @@ export function getRedisConnectionOptions(
 ): RedisOptions {
   const config = configOverride ?? getWorkerConfig();
 
+  let host = config.REDIS_HOST;
+  let port = config.REDIS_PORT;
+  let password = config.REDIS_PASSWORD;
+  let db = config.REDIS_DB;
+  let useTls = config.REDIS_TLS;
+
+  if (config.REDIS_URL) {
+    try {
+      const parsed = new URL(config.REDIS_URL);
+      host = parsed.hostname || host;
+      if (parsed.port) port = Number(parsed.port);
+      if (parsed.password) password = decodeURIComponent(parsed.password);
+      if (parsed.pathname && parsed.pathname.length > 1) {
+        const parsedDb = Number(parsed.pathname.slice(1));
+        if (!Number.isNaN(parsedDb)) db = parsedDb;
+      }
+      if (parsed.protocol === "rediss:") {
+        useTls = true;
+      }
+    } catch {
+      // Fallback to explicit REDIS_HOST/PORT fields if REDIS_URL is malformed
+    }
+  }
+
   const options: RedisOptions = {
-    host: config.REDIS_HOST,
-    port: config.REDIS_PORT,
-    db: config.REDIS_DB,
+    host,
+    port,
+    db,
     maxRetriesPerRequest: null,
     enableReadyCheck: false,
     retryStrategy: (times: number) => {
@@ -24,11 +48,11 @@ export function getRedisConnectionOptions(
     },
   };
 
-  if (config.REDIS_PASSWORD) {
-    options.password = config.REDIS_PASSWORD;
+  if (password) {
+    options.password = password;
   }
 
-  if (config.REDIS_TLS) {
+  if (useTls) {
     options.tls = {};
   }
 

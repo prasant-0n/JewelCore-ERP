@@ -18,6 +18,10 @@ import {
   listPasskeysHandler,
   registerPasskeyHandler,
   revokePasskeyHandler,
+  getWebAuthnRegistrationOptionsHandler,
+  verifyWebAuthnRegistrationHandler,
+  getWebAuthnAssertionOptionsHandler,
+  verifyWebAuthnAssertionHandler,
   getNetworkPerimeterHandler,
   simulateNetworkIpHandler,
   verifyStepUpHandler,
@@ -71,6 +75,10 @@ export function createAuthRouter(): Router {
   router.post("/audit-log", recordIamAuditEventHandler);
   router.get("/passkeys", listPasskeysHandler);
   router.post("/passkeys", registerPasskeyHandler);
+  router.post("/passkeys/register/options", getWebAuthnRegistrationOptionsHandler);
+  router.post("/passkeys/register/verify", verifyWebAuthnRegistrationHandler);
+  router.post("/passkeys/assert/options", getWebAuthnAssertionOptionsHandler);
+  router.post("/passkeys/assert/verify", verifyWebAuthnAssertionHandler);
   router.delete("/passkeys/:id", revokePasskeyHandler);
   router.get("/network-perimeter", getNetworkPerimeterHandler);
   router.post("/network-perimeter/simulate", simulateNetworkIpHandler);

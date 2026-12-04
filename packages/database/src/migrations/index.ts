@@ -50,6 +50,7 @@ import { migration00047CreateGoldSavingsSchemesAndLoyalty } from "./00047_create
 import { migration00048CreateStatutoryEinvoicesHuidItc04 } from "./00048_create_statutory_einvoices_huid_itc04.js";
 import { migration00049CreateAuthWorkstationSecurityTables } from "./00049_create_auth_workstation_security_tables.js";
 import { migration00050CreateVipVaultHoldings } from "./00050_create_vip_vault_holdings.js";
+import { migration00051CreateWebAuthnChallenges } from "./00051_create_webauthn_challenges.js";
 
 export const allMigrations: MigrationDefinition[] = [
   migration00001CreateIamOrganizationsAndStores,
@@ -102,6 +103,7 @@ export const allMigrations: MigrationDefinition[] = [
   migration00048CreateStatutoryEinvoicesHuidItc04,
   migration00049CreateAuthWorkstationSecurityTables,
   migration00050CreateVipVaultHoldings,
+  migration00051CreateWebAuthnChallenges,
 ];
 
 /**
@@ -161,3 +163,4 @@ export * from "./00047_create_gold_savings_schemes_and_loyalty.js";
 export * from "./00048_create_statutory_einvoices_huid_itc04.js";
 export * from "./00049_create_auth_workstation_security_tables.js";
 export * from "./00050_create_vip_vault_holdings.js";
+export * from "./00051_create_webauthn_challenges.js";

@@ -1,7 +1,7 @@
 import { query, recordDailyMarketRate } from "@jewelcore/database";
 import { MetalType, RateSource } from "@jewelcore/shared";
 import { telemetryService } from "../telemetry/telemetryService.js";
-import { randomUUID } from "crypto";
+import { randomUUID } from "node:crypto";
 
 export interface BullionFeedParams {
   sourceExchange?: "MCX" | "LBMA" | "IBJA" | "GOLDAPI";
@@ -29,11 +29,13 @@ export interface BullionFeedResult {
   effectiveDate: string;
   goldRateId?: string;
   silverRateId?: string;
+  feedMode?: "LIVE_EXTERNAL" | "CALCULATED_PARITY";
 }
 
 export interface BullionFeedStatus {
   status: "ACTIVE" | "STANDBY" | "CONNECTING";
   activeExchange: "MCX" | "LBMA" | "IBJA" | "GOLDAPI";
+  feedMode: "LIVE_EXTERNAL" | "CALCULATED_PARITY";
   isMarketOpen: boolean;
   marketSession: string;
   lastSyncAt: string;
@@ -53,17 +55,149 @@ export interface BullionFeedStatus {
   totalTicksIngested: number;
 }
 
+export interface ExternalSpotQuote {
+  goldSpotUsdPerOz?: number;
+  usdInrExchangeRate?: number;
+  providerName: string;
+}
+
+export interface BullionMarketQuoteProvider {
+  isConfigured(): boolean;
+  fetchQuote(
+    exchange: "MCX" | "LBMA" | "IBJA" | "GOLDAPI",
+  ): Promise<ExternalSpotQuote | null>;
+}
+
+/**
+ * Fetches live XAU/USD and USD/INR quotes from configured REST market feeds
+ * (e.g., GoldAPI.io / Frankfurter / custom bullion gateway) with fast timeouts.
+ */
+export class ExternalHttpBullionQuoteProvider
+  implements BullionMarketQuoteProvider
+{
+  private readonly bullionUrl: string;
+  private readonly fxUrl: string;
+  private readonly apiKey: string;
+  private readonly timeoutMs: number;
+
+  constructor(config?: {
+    bullionUrl?: string;
+    fxUrl?: string;
+    apiKey?: string;
+    timeoutMs?: number;
+  }) {
+    this.bullionUrl =
+      config?.bullionUrl ??
+      process.env.BULLION_API_URL ??
+      (process.env.GOLDAPI_KEY ? "https://www.goldapi.io/api/XAU/USD" : "");
+    this.fxUrl = config?.fxUrl ?? process.env.FX_RATE_API_URL ?? "";
+    this.apiKey = config?.apiKey ?? process.env.GOLDAPI_KEY ?? "";
+    this.timeoutMs = config?.timeoutMs ?? 3500;
+  }
+
+  isConfigured(): boolean {
+    return Boolean(this.bullionUrl || this.fxUrl);
+  }
+
+  private extractNumber(
+    obj: Record<string, unknown>,
+    keys: string[],
+  ): number | undefined {
+    for (const k of keys) {
+      const val = obj[k];
+      if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
+    if (obj.rates && typeof obj.rates === "object") {
+      const inr = (obj.rates as Record<string, unknown>).INR;
+      if (typeof inr === "number" && Number.isFinite(inr) && inr > 0) {
+        return inr;
+      }
+    }
+    return undefined;
+  }
+
+  async fetchQuote(
+    _exchange: "MCX" | "LBMA" | "IBJA" | "GOLDAPI",
+  ): Promise<ExternalSpotQuote | null> {
+    if (!this.isConfigured()) {
+      return null;
+    }
+
+    let goldSpotUsdPerOz: number | undefined;
+    let usdInrExchangeRate: number | undefined;
+
+    if (this.bullionUrl) {
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+      };
+      if (this.apiKey) {
+        headers["x-access-token"] = this.apiKey;
+      }
+      const res = await fetch(this.bullionUrl, {
+        headers,
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as Record<string, unknown>;
+        goldSpotUsdPerOz = this.extractNumber(json, [
+          "price",
+          "goldSpotUsdPerOz",
+          "spotUsdPerOz",
+          "xau_usd",
+        ]);
+        usdInrExchangeRate = this.extractNumber(json, [
+          "usdInrExchangeRate",
+          "usd_inr",
+        ]);
+      }
+    }
+
+    if (this.fxUrl && !usdInrExchangeRate) {
+      const res = await fetch(this.fxUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as Record<string, unknown>;
+        usdInrExchangeRate = this.extractNumber(json, [
+          "usdInrExchangeRate",
+          "rate",
+          "INR",
+        ]);
+      }
+    }
+
+    if (!goldSpotUsdPerOz && !usdInrExchangeRate) {
+      return null;
+    }
+
+    return {
+      goldSpotUsdPerOz,
+      usdInrExchangeRate,
+      providerName: this.bullionUrl || this.fxUrl,
+    };
+  }
+}
+
 export class BullionFeedService {
   private history: BullionFeedResult[] = [];
   private lastSyncAt: string = new Date().toISOString();
   private currentExchange: "MCX" | "LBMA" | "IBJA" | "GOLDAPI" = "MCX";
-  private currentGoldUsd: number = 2685.50;
+  private currentGoldUsd: number = 2685.5;
   private currentUsdInr: number = 84.45;
   private currentCustomsDuty: number = 6.0;
   private currentRefinerPremium: number = 45.0;
   private currentChangePercent: string = "+0.80%";
+  private lastFeedMode: "LIVE_EXTERNAL" | "CALCULATED_PARITY" =
+    "CALCULATED_PARITY";
+  private quoteProvider: BullionMarketQuoteProvider;
 
-  constructor() {
+  constructor(quoteProvider?: BullionMarketQuoteProvider) {
+    this.quoteProvider =
+      quoteProvider ?? new ExternalHttpBullionQuoteProvider();
+
     // Seed initial historical snapshot
     const initialCalc = this.calculateRates({
       goldSpotUsdPerOz: this.currentGoldUsd,
@@ -86,7 +220,12 @@ export class BullionFeedService {
       silverInrPerKg: initialCalc.silverInrPerKg,
       changePercent: "+0.80%",
       effectiveDate: new Date().toISOString(),
+      feedMode: "CALCULATED_PARITY",
     });
+  }
+
+  public setQuoteProvider(provider: BullionMarketQuoteProvider): void {
+    this.quoteProvider = provider;
   }
 
   public calculateRates(params: {
@@ -117,8 +256,32 @@ export class BullionFeedService {
     params: BullionFeedParams = {},
   ): Promise<BullionFeedResult> {
     const sourceExchange = params.sourceExchange ?? this.currentExchange;
-    const goldSpotUsdPerOz = params.goldSpotUsdPerOz ?? this.currentGoldUsd;
-    const usdInrExchangeRate = params.usdInrExchangeRate ?? this.currentUsdInr;
+
+    let fetchedSpotUsd: number | undefined;
+    let fetchedUsdInr: number | undefined;
+    let feedMode: "LIVE_EXTERNAL" | "CALCULATED_PARITY" = "CALCULATED_PARITY";
+
+    const hasExplicitMacroParams =
+      params.goldSpotUsdPerOz !== undefined ||
+      params.usdInrExchangeRate !== undefined;
+
+    if (!hasExplicitMacroParams && this.quoteProvider.isConfigured()) {
+      try {
+        const quote = await this.quoteProvider.fetchQuote(sourceExchange);
+        if (quote?.goldSpotUsdPerOz || quote?.usdInrExchangeRate) {
+          fetchedSpotUsd = quote.goldSpotUsdPerOz;
+          fetchedUsdInr = quote.usdInrExchangeRate;
+          feedMode = "LIVE_EXTERNAL";
+        }
+      } catch {
+        // Fallback gracefully to cached/parity factors when external exchange API is unreachable
+      }
+    }
+
+    const goldSpotUsdPerOz =
+      params.goldSpotUsdPerOz ?? fetchedSpotUsd ?? this.currentGoldUsd;
+    const usdInrExchangeRate =
+      params.usdInrExchangeRate ?? fetchedUsdInr ?? this.currentUsdInr;
     const customsDutyPercent =
       params.customsDutyPercent ?? this.currentCustomsDuty;
     const refinerPremiumInr =
@@ -189,7 +352,7 @@ export class BullionFeedService {
           recordedByUserId,
         });
         silverRateRecordId = silverRate.id;
-      } catch (err) {
+      } catch {
         // Fallback gracefully without breaking live ticker broadcast
       }
     }
@@ -211,6 +374,7 @@ export class BullionFeedService {
     this.currentCustomsDuty = customsDutyPercent;
     this.currentRefinerPremium = refinerPremiumInr;
     this.currentChangePercent = tick.changePercent;
+    this.lastFeedMode = feedMode;
 
     const result: BullionFeedResult = {
       tickId: randomUUID(),
@@ -227,6 +391,7 @@ export class BullionFeedService {
       effectiveDate: this.lastSyncAt,
       goldRateId: goldRateRecordId,
       silverRateId: silverRateRecordId,
+      feedMode,
     };
 
     this.history.unshift(result);
@@ -250,6 +415,7 @@ export class BullionFeedService {
     return {
       status: "ACTIVE",
       activeExchange: this.currentExchange,
+      feedMode: this.lastFeedMode,
       isMarketOpen: true,
       marketSession: "MCX Continuous Spot Session (10:00 - 23:30 IST)",
       lastSyncAt: this.lastSyncAt,

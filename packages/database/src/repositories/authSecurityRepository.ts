@@ -88,6 +88,8 @@ function mapRowToPasskey(row: any): PasskeyRecord {
     publicKey: row.public_key,
     transports,
     aaguid: row.aaguid,
+    signCount: row.sign_count !== undefined ? Number(row.sign_count) : 0,
+    attestationFormat: row.attestation_format ?? "none",
     createdAt: toIsoString(row.created_at),
     lastUsedAt: toIsoStringOrNull(row.last_used_at),
   };
@@ -437,8 +439,9 @@ export async function insertUserPasskeyInDb(
   const db = getPool();
   const res = await db.query(
     `INSERT INTO webauthn_passkeys (
-      id, user_id, name, credential_id, public_key, transports, aaguid, created_at, last_used_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      id, user_id, name, credential_id, public_key, transports, aaguid,
+      sign_count, attestation_format, created_at, last_used_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     RETURNING *`,
     [
       passkey.id,
@@ -448,11 +451,123 @@ export async function insertUserPasskeyInDb(
       passkey.publicKey,
       JSON.stringify(passkey.transports),
       passkey.aaguid,
+      passkey.signCount ?? 0,
+      passkey.attestationFormat ?? "none",
       passkey.createdAt,
       passkey.lastUsedAt,
     ],
   );
   return mapRowToPasskey(res.rows[0]);
+}
+
+export async function getUserPasskeyByCredentialIdFromDb(
+  userId: string,
+  credentialId: string,
+): Promise<PasskeyRecord | null> {
+  await ensureUserPasskeysInitialized(userId);
+  const db = getPool();
+  const res = await db.query(
+    `SELECT * FROM webauthn_passkeys WHERE user_id = $1 AND credential_id = $2 LIMIT 1`,
+    [userId, credentialId],
+  );
+  return res.rows[0] ? mapRowToPasskey(res.rows[0]) : null;
+}
+
+export async function touchUserPasskeyAssertionInDb(
+  userId: string,
+  passkeyId: string,
+  nextSignCount: number,
+): Promise<PasskeyRecord | null> {
+  const db = getPool();
+  const res = await db.query(
+    `UPDATE webauthn_passkeys
+     SET sign_count = $3,
+         last_used_at = CURRENT_TIMESTAMP
+     WHERE user_id = $1 AND id = $2
+     RETURNING *`,
+    [userId, passkeyId, nextSignCount],
+  );
+  return res.rows[0] ? mapRowToPasskey(res.rows[0]) : null;
+}
+
+export interface WebAuthnChallengeRecord {
+  id: string;
+  userId: string;
+  challenge: string;
+  ceremonyType: "REGISTRATION" | "AUTHENTICATION";
+  rpId: string;
+  origin: string;
+  expiresAt: string;
+  consumedAt: string | null;
+}
+
+export async function insertWebAuthnChallengeInDb(input: {
+  id: string;
+  userId: string;
+  challenge: string;
+  ceremonyType: "REGISTRATION" | "AUTHENTICATION";
+  rpId: string;
+  origin: string;
+  expiresAt: string;
+}): Promise<WebAuthnChallengeRecord> {
+  const db = getPool();
+  const res = await db.query(
+    `INSERT INTO webauthn_challenges (
+      id, user_id, challenge, ceremony_type, rp_id, origin, expires_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING *`,
+    [
+      input.id,
+      input.userId,
+      input.challenge,
+      input.ceremonyType,
+      input.rpId,
+      input.origin,
+      input.expiresAt,
+    ],
+  );
+  const row = res.rows[0];
+  return {
+    id: row.id,
+    userId: row.user_id,
+    challenge: row.challenge,
+    ceremonyType: row.ceremony_type,
+    rpId: row.rp_id,
+    origin: row.origin,
+    expiresAt: toIsoString(row.expires_at),
+    consumedAt: toIsoStringOrNull(row.consumed_at),
+  };
+}
+
+export async function consumeWebAuthnChallengeInDb(params: {
+  userId: string;
+  challenge: string;
+  ceremonyType: "REGISTRATION" | "AUTHENTICATION";
+}): Promise<WebAuthnChallengeRecord | null> {
+  const db = getPool();
+  const res = await db.query(
+    `UPDATE webauthn_challenges
+     SET consumed_at = CURRENT_TIMESTAMP
+     WHERE user_id = $1
+       AND challenge = $2
+       AND ceremony_type = $3
+       AND consumed_at IS NULL
+       AND expires_at > CURRENT_TIMESTAMP
+     RETURNING *`,
+    [params.userId, params.challenge, params.ceremonyType],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    challenge: row.challenge,
+    ceremonyType: row.ceremony_type,
+    rpId: row.rp_id,
+    origin: row.origin,
+    expiresAt: toIsoString(row.expires_at),
+    consumedAt: toIsoStringOrNull(row.consumed_at),
+  };
 }
 
 export async function deleteUserPasskeyInDb(

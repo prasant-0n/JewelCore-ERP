@@ -2,15 +2,22 @@ import type { Worker } from "bullmq";
 import type { Redis } from "ioredis";
 import { workerLogger } from "./infrastructure/logger.js";
 
+export interface ShutdownHook {
+  name: string;
+  close: () => Promise<void>;
+}
+
 export interface LifecycleResources {
   workers?: Worker[];
   redisClients?: Redis[];
+  hooks?: ShutdownHook[];
 }
 
 export class WorkerLifecycleManager {
   private isShuttingDown = false;
   private readonly workers: Worker[] = [];
   private readonly redisClients: Redis[] = [];
+  private readonly hooks: ShutdownHook[] = [];
 
   constructor(resources?: LifecycleResources) {
     if (resources?.workers) {
@@ -18,6 +25,9 @@ export class WorkerLifecycleManager {
     }
     if (resources?.redisClients) {
       this.redisClients.push(...resources.redisClients);
+    }
+    if (resources?.hooks) {
+      this.hooks.push(...resources.hooks);
     }
   }
 
@@ -27,6 +37,10 @@ export class WorkerLifecycleManager {
 
   public registerRedisClient(client: Redis): void {
     this.redisClients.push(client);
+  }
+
+  public registerShutdownHook(hook: ShutdownHook): void {
+    this.hooks.push(hook);
   }
 
   public async shutdown(signal: string = "SIGTERM"): Promise<void> {
@@ -42,6 +56,20 @@ export class WorkerLifecycleManager {
       { signal },
       "Received shutdown signal. Commencing graceful worker shutdown...",
     );
+
+    // 0. Run pre-worker shutdown hooks (e.g., stop Outbox relay polling before closing workers)
+    for (const hook of this.hooks) {
+      try {
+        workerLogger.info({ name: hook.name }, "Stopping worker subsystem...");
+        await hook.close();
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        workerLogger.error(
+          { err: message, name: hook.name },
+          "Error while stopping worker subsystem",
+        );
+      }
+    }
 
     // 1. Close BullMQ Workers (stops accepting new jobs, waits for active jobs to finish)
     for (const worker of this.workers) {
