@@ -51,6 +51,11 @@ describe("VIP Client Portal & Digital Vault API (FEAT-VIP-PORTAL)", () => {
       expect(res.body.data.holdings.length).toBeGreaterThanOrEqual(1);
       expect(res.body.data.holdings[0].serialNumber).toBe("JC-CHK-2026-014");
     });
+
+    it("returns 404 Not Found when unknown customer ID is requested", async () => {
+      const res = await request(app).get("/api/v1/portal/portfolio/CLI-DOES-NOT-EXIST");
+      expect(res.status).toBe(404);
+    });
   });
 
   describe("POST & GET /api/v1/portal/concierge/appointments", () => {

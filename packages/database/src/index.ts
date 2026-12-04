@@ -55,3 +55,8 @@ export * from "./repositories/conciergeAppointmentRepository.js";
 export * from "./repositories/accountingRepository.js";
 export * from "./repositories/manufacturingRepository.js";
 export * from "./repositories/savingsSchemeRepository.js";
+export * from "./repositories/einvoiceRepository.js";
+export * from "./repositories/huidRepository.js";
+export * from "./repositories/itc04Repository.js";
+export * from "./repositories/authSecurityRepository.js";
+export * from "./repositories/vipPortfolioRepository.js";

@@ -2,109 +2,16 @@ import type { Request, Response, NextFunction } from "express";
 import {
   createConciergeAppointment,
   listConciergeAppointmentsByCustomer,
-  getPool,
+  getVipCustomerProfileFromDb,
+  getLiveAu24kSpotRateFromDb,
+  listVipVaultHoldingsFromDb,
 } from "@jewelcore/database";
-import { BadRequestError } from "@jewelcore/shared";
+import { BadRequestError, NotFoundError } from "@jewelcore/shared";
 
-// Curated reference portfolios for known VIP clients
-const VIP_PORTFOLIOS: Record<
-  string,
-  Array<{
-    id: string;
-    serialNumber: string;
-    itemName: string;
-    category: string;
-    metalPurity: string;
-    grossWeightGrams: number;
-    netGoldGrams: number;
-    diamondCarat: number;
-    diamondSpecs: string;
-    hallmarkId: string;
-    epcTag: string;
-    acquisitionDate: string;
-    originalPriceInr: number;
-    appreciationFactor: number;
-    merkleRootHash: string;
-  }>
-> = {
-  // Radhika Singhania (CLI-01)
-  "CLI-01": [
-    {
-      id: "pc-vip-01",
-      serialNumber: "JC-SOL-2026-081",
-      itemName: "18K Oval Solitaire Diamond Ring (1.52ct F-VVS1)",
-      category: "Solitaire Rings",
-      metalPurity: "18K White Gold (Au 750)",
-      grossWeightGrams: 5.42,
-      netGoldGrams: 5.116,
-      diamondCarat: 1.52,
-      diamondSpecs: "F-VVS1 Triple Ex (GIA-2210894511)",
-      hallmarkId: "BIS-750-MUM-8912",
-      epcTag: "EPC-E280-1160-9941",
-      acquisitionDate: "2025-11-14",
-      originalPriceInr: 485000,
-      appreciationFactor: 1.18,
-      merkleRootHash: "7a8f9c0e1234567890abcdef1234567890abcdef1234567890abcdef12345678",
-    },
-    {
-      id: "pc-vip-02",
-      serialNumber: "JC-CHK-2026-015",
-      itemName: "18K Rose Gold Waterfall Cascading Necklace (18.5ct)",
-      category: "Necklaces & Chokers",
-      metalPurity: "18K Rose Gold (Au 750)",
-      grossWeightGrams: 68.3,
-      netGoldGrams: 52.1,
-      diamondCarat: 18.5,
-      diamondSpecs: "F-G Color VVS-VS (IGI-DIA-44102)",
-      hallmarkId: "BIS-750-MUM-4412",
-      epcTag: "EPC-E280-1160-8813",
-      acquisitionDate: "2026-01-20",
-      originalPriceInr: 1850000,
-      appreciationFactor: 1.15,
-      merkleRootHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    },
-    {
-      id: "pc-vip-03",
-      serialNumber: "JC-KAD-2026-005",
-      itemName: "18K White Gold Micro-Prong Tennis Bangle (5.20ct)",
-      category: "Bangles & Kadas",
-      metalPurity: "18K White Gold (Au 750)",
-      grossWeightGrams: 28.6,
-      netGoldGrams: 27.56,
-      diamondCarat: 5.2,
-      diamondSpecs: "E-F VVS Syndicate (HRD-ANT-8819)",
-      hallmarkId: "BIS-750-MUM-1102",
-      epcTag: "EPC-E280-1160-7714",
-      acquisitionDate: "2026-02-10",
-      originalPriceInr: 625000,
-      appreciationFactor: 1.16,
-      merkleRootHash: "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
-    },
-  ],
-  // Vikramaditya Birla (CLI-02)
-  "CLI-02": [
-    {
-      id: "pc-vip-04",
-      serialNumber: "JC-CHK-2026-014",
-      itemName: "22K Antique Heritage Jadau Polki Choker",
-      category: "Necklaces & Chokers",
-      metalPurity: "22K Yellow Gold (Au 916)",
-      grossWeightGrams: 54.2,
-      netGoldGrams: 46.85,
-      diamondCarat: 6.5,
-      diamondSpecs: "Syndicate Natural Uncut Polki Diamonds",
-      hallmarkId: "BIS-916-MUM-0014",
-      epcTag: "EPC-E280-1160-9951",
-      acquisitionDate: "2025-08-19",
-      originalPriceInr: 1250000,
-      appreciationFactor: 1.22,
-      merkleRootHash: "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
-    },
-  ],
-};
+const DEFAULT_ORG_ID = "0192e300-0000-7000-8000-000000000001";
 
 /**
- * Retrieves the comprehensive VIP Client Portfolio and live mark-to-market valuation.
+ * Retrieves the comprehensive VIP Client Portfolio and live mark-to-market valuation from PostgreSQL.
  */
 export async function getVipPortfolioHandler(
   req: Request,
@@ -113,50 +20,29 @@ export async function getVipPortfolioHandler(
 ): Promise<void> {
   try {
     const rawCustomerId = req.params.customerId;
-    const customerId = Array.isArray(rawCustomerId) ? rawCustomerId[0] : rawCustomerId;
+    const customerId = Array.isArray(rawCustomerId)
+      ? rawCustomerId[0]
+      : rawCustomerId;
 
     if (!customerId) {
-      throw new BadRequestError("Customer ID parameter is required", "ERR_MISSING_CUSTOMER_ID");
+      throw new BadRequestError(
+        "Customer ID parameter is required",
+        "ERR_MISSING_CUSTOMER_ID",
+      );
     }
 
-    const pool = getPool();
     const orgId =
-      req.user?.orgId ??
-      req.storeContext?.organizationId ??
-      "0192e300-0000-7000-8000-000000000001";
+      req.user?.orgId ?? req.storeContext?.organizationId ?? DEFAULT_ORG_ID;
 
-    // Look up customer safely distinguishing UUID vs customer_code with strict organization boundary
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId);
-    const custRes = isUuid
-      ? await pool.query(
-          `SELECT * FROM customers WHERE id = $1 AND organization_id = $2 LIMIT 1`,
-          [customerId, orgId],
-        )
-      : await pool.query(
-          `SELECT * FROM customers WHERE customer_code = $1 AND organization_id = $2 LIMIT 1`,
-          [customerId, orgId],
-        );
-
-    let customer = custRes.rows[0];
+    const customer = await getVipCustomerProfileFromDb(orgId, customerId);
     if (!customer) {
-      // Default to VIP profile if mock requested
-      customer = {
-        id: customerId,
-        customer_code: "CLI-01",
-        first_name: "Radhika",
-        last_name: "Singhania",
-        email: "radhika.s@atelier-client.vip",
-        phone: "+91 98201 44892",
-        tax_identifier: "AAAPS9012K",
-        organization_id: "0192e300-0000-7000-8000-000000000001",
-      };
+      throw new NotFoundError("VIP Customer", customerId);
     }
 
-    const clientCode = customer.customer_code || "CLI-01";
-    const basePieces = VIP_PORTFOLIOS[clientCode] || VIP_PORTFOLIOS["CLI-01"]!;
-
-    // Live spot rate for Au (Mid-day fix)
-    const liveSpotAu24kPerGram = 7450;
+    const [basePieces, liveSpotAu24kPerGram] = await Promise.all([
+      listVipVaultHoldingsFromDb(orgId, customer.id),
+      getLiveAu24kSpotRateFromDb(orgId),
+    ]);
 
     let totalAcquisitionCostInr = 0;
     let currentReplacementValuationInr = 0;
@@ -165,18 +51,37 @@ export async function getVipPortfolioHandler(
 
     const enrichedPieces = basePieces.map((p) => {
       totalAcquisitionCostInr += p.originalPriceInr;
-      const currentValuation = Math.round(p.originalPriceInr * p.appreciationFactor);
+      const currentValuation = Math.round(
+        p.originalPriceInr * p.appreciationFactor,
+      );
       currentReplacementValuationInr += currentValuation;
       fineGoldWeightGrams += p.netGoldGrams;
       totalDiamondCarats += p.diamondCarat;
 
       const unrealizedGainInr = currentValuation - p.originalPriceInr;
-      const gainPercentage = Number(
-        (((currentValuation - p.originalPriceInr) / p.originalPriceInr) * 100).toFixed(1),
-      );
+      const gainPercentage =
+        p.originalPriceInr > 0
+          ? Number(
+              ((unrealizedGainInr / p.originalPriceInr) * 100).toFixed(1),
+            )
+          : 0;
 
       return {
-        ...p,
+        id: p.id,
+        serialNumber: p.serialNumber,
+        itemName: p.itemName,
+        category: p.category,
+        metalPurity: p.metalPurity,
+        grossWeightGrams: p.grossWeightGrams,
+        netGoldGrams: p.netGoldGrams,
+        diamondCarat: p.diamondCarat,
+        diamondSpecs: p.diamondSpecs,
+        hallmarkId: p.hallmarkId,
+        epcTag: p.epcTag,
+        acquisitionDate: p.acquisitionDate,
+        originalPriceInr: p.originalPriceInr,
+        appreciationFactor: p.appreciationFactor,
+        merkleRootHash: p.merkleRootHash,
         currentValuationInr: currentValuation,
         unrealizedGainInr,
         gainPercentage,
@@ -185,25 +90,31 @@ export async function getVipPortfolioHandler(
       };
     });
 
-    const totalAppreciationInr = currentReplacementValuationInr - totalAcquisitionCostInr;
-    const appreciationPercentage = Number(
-      (((currentReplacementValuationInr - totalAcquisitionCostInr) / totalAcquisitionCostInr) * 100).toFixed(1),
+    const totalAppreciationInr =
+      currentReplacementValuationInr - totalAcquisitionCostInr;
+    const appreciationPercentage =
+      totalAcquisitionCostInr > 0
+        ? Number(
+            ((totalAppreciationInr / totalAcquisitionCostInr) * 100).toFixed(1),
+          )
+        : 0;
+    const insuredReplacementValueInr = Math.round(
+      currentReplacementValuationInr * 1.1,
     );
-    const insuredReplacementValueInr = Math.round(currentReplacementValuationInr * 1.1);
 
     res.status(200).json({
       success: true,
       data: {
         customer: {
           id: customer.id,
-          code: customer.customer_code,
-          name: `${customer.first_name} ${customer.last_name}`,
+          code: customer.customerCode,
+          name: `${customer.firstName} ${customer.lastName}`,
           email: customer.email,
           phone: customer.phone,
-          vipTier: "Ultra High Net Worth (UHNW) • Private Salon Suite 1",
-          assignedRelationshipManager: "Rachel R., Senior Private Client Director",
-          pmlaVerified: true,
-          panNumber: customer.tax_identifier,
+          vipTier: customer.vipTier,
+          assignedRelationshipManager: customer.assignedRelationshipManager,
+          pmlaVerified: Boolean(customer.taxIdentifier),
+          panNumber: customer.taxIdentifier,
         },
         portfolioMetrics: {
           totalPiecesCount: enrichedPieces.length,
@@ -251,9 +162,7 @@ export async function bookConciergeAppointmentHandler(
     }
 
     const orgId =
-      req.user?.orgId ??
-      req.storeContext?.organizationId ??
-      "0192e300-0000-7000-8000-000000000001";
+      req.user?.orgId ?? req.storeContext?.organizationId ?? DEFAULT_ORG_ID;
 
     const appointment = await createConciergeAppointment({
       organizationId: orgId,
@@ -263,13 +172,15 @@ export async function bookConciergeAppointmentHandler(
       salonLocation,
       notes: notes || null,
       inventoryItemId: inventoryItemId || null,
-      assignedManagerName: assignedManagerName || "Rachel R., Senior Private Client Director",
+      assignedManagerName:
+        assignedManagerName || "Rachel R., Senior Private Client Director",
     });
 
     res.status(201).json({
       success: true,
       data: appointment,
-      message: "Concierge appointment confirmed and booked in VIP Salon Calendar",
+      message:
+        "Concierge appointment confirmed and booked in VIP Salon Calendar",
     });
   } catch (err) {
     next(err);
@@ -286,10 +197,15 @@ export async function listCustomerAppointmentsHandler(
 ): Promise<void> {
   try {
     const rawCustomerId = req.params.customerId;
-    const customerId = Array.isArray(rawCustomerId) ? rawCustomerId[0] : rawCustomerId;
+    const customerId = Array.isArray(rawCustomerId)
+      ? rawCustomerId[0]
+      : rawCustomerId;
 
     if (!customerId) {
-      throw new BadRequestError("Customer ID parameter is required", "ERR_MISSING_CUSTOMER_ID");
+      throw new BadRequestError(
+        "Customer ID parameter is required",
+        "ERR_MISSING_CUSTOMER_ID",
+      );
     }
 
     const appointments = await listConciergeAppointmentsByCustomer(customerId);

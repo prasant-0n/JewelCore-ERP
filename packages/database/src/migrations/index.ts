@@ -47,6 +47,9 @@ import { migration00044CreateConciergeAppointments } from "./00044_create_concie
 import { migration00045CreateAccountingGeneralLedger } from "./00045_create_accounting_general_ledger.js";
 import { migration00046CreateAtelierManufacturingJobOrders } from "./00046_create_atelier_manufacturing_job_orders.js";
 import { migration00047CreateGoldSavingsSchemesAndLoyalty } from "./00047_create_gold_savings_schemes_and_loyalty.js";
+import { migration00048CreateStatutoryEinvoicesHuidItc04 } from "./00048_create_statutory_einvoices_huid_itc04.js";
+import { migration00049CreateAuthWorkstationSecurityTables } from "./00049_create_auth_workstation_security_tables.js";
+import { migration00050CreateVipVaultHoldings } from "./00050_create_vip_vault_holdings.js";
 
 export const allMigrations: MigrationDefinition[] = [
   migration00001CreateIamOrganizationsAndStores,
@@ -96,6 +99,9 @@ export const allMigrations: MigrationDefinition[] = [
   migration00045CreateAccountingGeneralLedger,
   migration00046CreateAtelierManufacturingJobOrders,
   migration00047CreateGoldSavingsSchemesAndLoyalty,
+  migration00048CreateStatutoryEinvoicesHuidItc04,
+  migration00049CreateAuthWorkstationSecurityTables,
+  migration00050CreateVipVaultHoldings,
 ];
 
 /**
@@ -152,3 +158,6 @@ export * from "./00044_create_concierge_appointments.js";
 export * from "./00045_create_accounting_general_ledger.js";
 export * from "./00046_create_atelier_manufacturing_job_orders.js";
 export * from "./00047_create_gold_savings_schemes_and_loyalty.js";
+export * from "./00048_create_statutory_einvoices_huid_itc04.js";
+export * from "./00049_create_auth_workstation_security_tables.js";
+export * from "./00050_create_vip_vault_holdings.js";

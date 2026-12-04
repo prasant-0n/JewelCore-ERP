@@ -15,6 +15,7 @@ import {
   createSupplier,
   createGrn,
   createShipment,
+  seedBaselineHuidRecordsForOrg,
 } from "@jewelcore/database";
 import { StoreType } from "@jewelcore/shared";
 import { signAccessToken } from "../src/modules/auth/authUtils.js";
@@ -57,6 +58,9 @@ describe("Quality Inspection Sessions API (FEAT-QC-01)", () => {
     );
     await query(
       "DELETE FROM users WHERE email LIKE 'qc_api_%@jewelcore.local';",
+    );
+    await query(
+      "DELETE FROM bis_huid_records WHERE organization_id IN (SELECT id FROM organizations WHERE code = 'ORG_QC_API');",
     );
     await query("DELETE FROM stores WHERE code LIKE 'STORE_QC_API_%';");
     await query("DELETE FROM organizations WHERE code = 'ORG_QC_API';");
@@ -201,6 +205,9 @@ describe("Quality Inspection Sessions API (FEAT-QC-01)", () => {
       receivedPackageCount: 1,
     });
     draftShipmentId = draftShipment.id;
+
+    // 9. Seed baseline HUID registry items for ORG_QC_API
+    await seedBaselineHuidRecordsForOrg(testOrgId, store001Id);
   });
 
   afterAll(async () => {

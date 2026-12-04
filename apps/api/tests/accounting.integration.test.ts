@@ -1,13 +1,44 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { telemetryService } from "../src/modules/telemetry/telemetryService.js";
+import { query, closePool } from "@jewelcore/database";
+
+async function resetTestEInvoiceFixture(): Promise<void> {
+  await query(
+    `UPDATE gst_einvoices
+     SET status = 'PENDING_IRN',
+         irn = NULL,
+         ack_no = NULL,
+         ack_date = NULL,
+         signed_qr_code = NULL,
+         signed_invoice_payload = NULL,
+         eway_bill_number = NULL,
+         eway_bill_date = NULL,
+         eway_bill_valid_upto = NULL,
+         eway_bill_status = 'NOT_GENERATED',
+         transporter_id = NULL,
+         transporter_name = NULL,
+         vehicle_number = NULL,
+         distance_km = 285,
+         cancellation_reason = NULL,
+         cancelled_at = NULL,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = 'einv_0192e300_0001'`,
+  );
+}
 
 describe("Double-Entry Accounting & Statutory GST API (FEAT-ACC-01)", () => {
   const app = createApp();
 
-  afterAll(() => {
+  beforeAll(async () => {
+    await resetTestEInvoiceFixture();
+  });
+
+  afterAll(async () => {
+    await resetTestEInvoiceFixture();
     telemetryService.destroy();
+    await closePool();
   });
 
   describe("GET /api/v1/accounting/accounts", () => {

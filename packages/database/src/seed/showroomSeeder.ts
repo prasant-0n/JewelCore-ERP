@@ -1389,6 +1389,175 @@ export async function seedShowroomDatabase(): Promise<void> {
     );
   }
 
+  // Ensure VIP Client Vault Holdings & Loyalty Profiles are linked to seeded inventory & customers
+  const vipLoyaltySeeds = [
+    {
+      customerId: "0192e300-0080-7000-8000-000000000001",
+      tier: "ROYAL_PATRON",
+      points: 48500,
+      lifetime: 2960000.0,
+      discount: 25.0,
+      concierge: "Rachel R., Senior Private Client Director",
+    },
+    {
+      customerId: "0192e300-0080-7000-8000-000000000002",
+      tier: "PLATINUM",
+      points: 31200,
+      lifetime: 1250000.0,
+      discount: 20.0,
+      concierge: "Rachel R., Senior Private Client Director",
+    },
+    {
+      customerId: "0192e300-0080-7000-8000-000000000003",
+      tier: "GOLD",
+      points: 18900,
+      lifetime: 890000.0,
+      discount: 15.0,
+      concierge: "Priya M., VIP Salon Director",
+    },
+  ];
+
+  for (const vp of vipLoyaltySeeds) {
+    await pool.query(
+      `INSERT INTO vip_loyalty_profiles (
+        id, organization_id, customer_id, tier, reward_points_balance,
+        lifetime_purchases_inr, making_charge_privilege_pct, personal_concierge_assigned
+      ) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT (organization_id, customer_id) DO NOTHING`,
+      [orgId, vp.customerId, vp.tier, vp.points, vp.lifetime, vp.discount, vp.concierge],
+    );
+  }
+
+  const vipHoldingSeeds = [
+    {
+      id: "pc-vip-01",
+      customerId: "0192e300-0080-7000-8000-000000000001",
+      serial: "JC-SOL-2026-081",
+      itemName: "18K Oval Solitaire Diamond Ring (1.52ct F-VVS1)",
+      category: "Solitaire Rings",
+      purity: "18K White Gold (Au 750)",
+      gross: 5.42,
+      net: 5.116,
+      carat: 1.52,
+      specs: "F-VVS1 Triple Ex (GIA-2210894511)",
+      hallmark: "BIS-750-MUM-8912",
+      epc: "EPC-E280-1160-9941",
+      acqDate: "2025-11-14",
+      price: 485000,
+      factor: 1.18,
+      merkle: "7a8f9c0e1234567890abcdef1234567890abcdef1234567890abcdef12345678",
+    },
+    {
+      id: "pc-vip-02",
+      customerId: "0192e300-0080-7000-8000-000000000001",
+      serial: "JC-CHK-2026-015",
+      itemName: "18K Rose Gold Waterfall Cascading Necklace (18.5ct)",
+      category: "Necklaces & Chokers",
+      purity: "18K Rose Gold (Au 750)",
+      gross: 68.3,
+      net: 52.1,
+      carat: 18.5,
+      specs: "F-G Color VVS-VS (IGI-DIA-44102)",
+      hallmark: "BIS-750-MUM-4412",
+      epc: "EPC-E280-1160-8813",
+      acqDate: "2026-01-20",
+      price: 1850000,
+      factor: 1.15,
+      merkle: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    },
+    {
+      id: "pc-vip-03",
+      customerId: "0192e300-0080-7000-8000-000000000001",
+      serial: "JC-KAD-2026-005",
+      itemName: "18K White Gold Micro-Prong Tennis Bangle (5.20ct)",
+      category: "Bangles & Kadas",
+      purity: "18K White Gold (Au 750)",
+      gross: 28.6,
+      net: 27.56,
+      carat: 5.2,
+      specs: "E-F VVS Syndicate (HRD-ANT-8819)",
+      hallmark: "BIS-750-MUM-1102",
+      epc: "EPC-E280-1160-7714",
+      acqDate: "2026-02-10",
+      price: 625000,
+      factor: 1.16,
+      merkle: "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+    },
+    {
+      id: "pc-vip-04",
+      customerId: "0192e300-0080-7000-8000-000000000002",
+      serial: "JC-CHK-2026-014",
+      itemName: "22K Antique Heritage Jadau Polki Choker",
+      category: "Necklaces & Chokers",
+      purity: "22K Yellow Gold (Au 916)",
+      gross: 54.2,
+      net: 46.85,
+      carat: 6.5,
+      specs: "Syndicate Natural Uncut Polki Diamonds",
+      hallmark: "BIS-916-MUM-0014",
+      epc: "EPC-E280-1160-9951",
+      acqDate: "2025-08-19",
+      price: 1250000,
+      factor: 1.22,
+      merkle: "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+    },
+    {
+      id: "pc-vip-05",
+      customerId: "0192e300-0080-7000-8000-000000000003",
+      serial: "JC-SOL-2026-082",
+      itemName: "18K Yellow Gold Cushion Halo Ring (2.01ct D-VVS2)",
+      category: "Solitaire Rings",
+      purity: "18K Yellow Gold (Au 750)",
+      gross: 6.84,
+      net: 6.438,
+      carat: 2.01,
+      specs: "D-VVS2 Cushion Brilliant (GIA-66120984)",
+      hallmark: "BIS-750-MUM-9942",
+      epc: "EPC-E280-1160-9942",
+      acqDate: "2026-03-04",
+      price: 890000,
+      factor: 1.17,
+      merkle: "9c1a7f2e5b4d3c8a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a",
+    },
+  ];
+
+  for (const h of vipHoldingSeeds) {
+    await pool.query(
+      `INSERT INTO vip_vault_holdings (
+        id, organization_id, customer_id, inventory_item_id, serial_number, item_name,
+        category, metal_purity, gross_weight_grams, net_gold_grams, diamond_carat,
+        diamond_specs, hallmark_id, epc_tag, acquisition_date, original_price_inr,
+        appreciation_factor, merkle_root_hash
+      ) VALUES (
+        $1, $2, $3,
+        (SELECT id FROM inventory_items WHERE organization_id = $2 AND serial_number = $4 LIMIT 1),
+        $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        inventory_item_id = COALESCE(EXCLUDED.inventory_item_id, vip_vault_holdings.inventory_item_id),
+        updated_at = CURRENT_TIMESTAMP`,
+      [
+        h.id,
+        orgId,
+        h.customerId,
+        h.serial,
+        h.itemName,
+        h.category,
+        h.purity,
+        h.gross,
+        h.net,
+        h.carat,
+        h.specs,
+        h.hallmark,
+        h.epc,
+        h.acqDate,
+        h.price,
+        h.factor,
+        h.merkle,
+      ],
+    );
+  }
+
   // 12. Seed Inter-Store Armored Transit Orders & Dual-Custody Manifests
   // eslint-disable-next-line no-console
   console.log("[12/13] Seeding Inter-Store Armored Transit Orders & Dual-Custody Manifests...");

@@ -1,6 +1,6 @@
+import { randomBytes } from "node:crypto";
 import {
   Itc04ChallanStatus,
-  JobWorkProcessingType,
   KarigarLossStatus,
   type Itc04ChallanRecord,
   type CreateItc04ChallanInput,
@@ -11,208 +11,45 @@ import {
   IamAuditCategory,
   IamAuditSeverity,
 } from "@jewelcore/shared";
+import {
+  getNextItc04ChallanNumberFromDb,
+  getNextKarigarDebitNoteNumberFromDb,
+  listItc04ChallansFromDb,
+  getItc04ChallanByIdOrNumberFromDb,
+  insertItc04ChallanInDb,
+  reconcileItc04ChallanByJobNumberInDb,
+  insertKarigarSettlementInDb,
+  listKarigarSettlementsFromDb,
+} from "@jewelcore/database";
 import { recordIamAuditEvent } from "../auth/authService.js";
 
-const DEFAULT_ORG_ID = "0192e300-0000-7000-8000-000000000001";
 const DEFAULT_STORE_ID = "0192e300-0001-7000-8000-000000000001";
 
-let nextChallanSeq = 44;
-let nextDebitNoteSeq = 101;
-
-// In-memory store for Form GST ITC-04 Delivery Challans
-const ITC04_CHALLANS_STORE: Itc04ChallanRecord[] = [
-  {
-    id: "chl-01",
-    organizationId: DEFAULT_ORG_ID,
-    storeId: DEFAULT_STORE_ID,
-    challanNumber: "CHL/JW/2026-27/0041",
-    jobNumber: "JOB-2026-4819",
-    jobOrderId: "job-4819",
-    consignorName: "JewelCore Luxury Atelier Ltd.",
-    consignorGstin: "27AAACJ8912K1Z5",
-    consignorAddress: "Flagship Mumbai, Zaveri Bazaar Atelier Suite 101, Mumbai 400002",
-    karigarId: "krg-01",
-    karigarCode: "KRG-MUM-01",
-    karigarName: "Master Rameshwar Chitrakar",
-    karigarGstinOrPan: "RCHIT1122K",
-    karigarAddress: "Zaveri Bazaar Atelier Suite 402, Mumbai",
-    dispatchState: "Maharashtra (27)",
-    hsnCode: "7113",
-    itemDescription: "18K Oval Solitaire Halo Ring with Micro-Prong Diamond Setting",
-    natureOfProcessing: JobWorkProcessingType.DIAMOND_MICRO_PAVE,
-    issuedPureGoldGrams: 12.50,
-    issuedAlloyGrams: 1.30,
-    issuedGrossMetalGrams: 13.80,
-    issuedDiamondCarats: 1.52,
-    issuedGemstoneCarats: 0,
-    declaredTaxableValueInr: 102500,
-    statutoryRule: "Rule 45(1) of CGST Rules, 2017 & Section 143",
-    status: Itc04ChallanStatus.ISSUED_IN_TRANSIT,
-    issuedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
-    dueReturnDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split("T")[0] ?? "2026-11-14",
-    securitySealNumber: "SEC-JW-9011",
-    authorizedBy: "Vikram Malhotra, Production Director",
-    challanQrPayload: JSON.stringify({
-      chl: "CHL/JW/2026-27/0041",
-      job: "JOB-2026-4819",
-      gstin: "27AAACJ8912K1Z5",
-      krg: "RCHIT1122K",
-      netG: 13.8,
-      val: 102500,
-    }),
-    createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: "chl-02",
-    organizationId: DEFAULT_ORG_ID,
-    storeId: DEFAULT_STORE_ID,
-    challanNumber: "CHL/JW/2026-27/0042",
-    jobNumber: "JOB-2026-4820",
-    jobOrderId: "job-4820",
-    consignorName: "JewelCore Luxury Atelier Ltd.",
-    consignorGstin: "27AAACJ8912K1Z5",
-    consignorAddress: "Flagship Mumbai, Zaveri Bazaar Atelier Suite 101, Mumbai 400002",
-    karigarId: "krg-02",
-    karigarCode: "KRG-KOL-02",
-    karigarName: "Ustad Birendra Swarnakar",
-    karigarGstinOrPan: "BSWAR2233M",
-    karigarAddress: "Bowbazar Crafting Lane 12, Kolkata",
-    dispatchState: "West Bengal (19)",
-    hsnCode: "7113",
-    itemDescription: "22K Kundan Choker Necklace with Temple Floral Motifs",
-    natureOfProcessing: JobWorkProcessingType.JADAU_KUNDAN_SETTING,
-    issuedPureGoldGrams: 45.00,
-    issuedAlloyGrams: 3.80,
-    issuedGrossMetalGrams: 48.80,
-    issuedDiamondCarats: 3.20,
-    issuedGemstoneCarats: 12.50,
-    declaredTaxableValueInr: 385000,
-    statutoryRule: "Rule 45(1) of CGST Rules, 2017 & Section 143",
-    status: Itc04ChallanStatus.PARTIALLY_RETURNED,
-    issuedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    dueReturnDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split("T")[0] ?? "2026-11-12",
-    securitySealNumber: "SEC-JW-9012",
-    authorizedBy: "Vikram Malhotra, Production Director",
-    challanQrPayload: JSON.stringify({
-      chl: "CHL/JW/2026-27/0042",
-      job: "JOB-2026-4820",
-      gstin: "27AAACJ8912K1Z5",
-      krg: "BSWAR2233M",
-      netG: 48.8,
-      val: 385000,
-    }),
-    createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: "chl-03",
-    organizationId: DEFAULT_ORG_ID,
-    storeId: DEFAULT_STORE_ID,
-    challanNumber: "CHL/JW/2026-27/0043",
-    jobNumber: "JOB-2026-4821",
-    jobOrderId: "job-4821",
-    consignorName: "JewelCore Luxury Atelier Ltd.",
-    consignorGstin: "27AAACJ8912K1Z5",
-    consignorAddress: "Flagship Mumbai, Zaveri Bazaar Atelier Suite 101, Mumbai 400002",
-    karigarId: "krg-03",
-    karigarCode: "KRG-SUR-03",
-    karigarName: "Bhavesh & Sons Casting Works",
-    karigarGstinOrPan: "BHAVP3344J",
-    karigarAddress: "Varachha Industrial Diamond Hub, Surat",
-    dispatchState: "Gujarat (24)",
-    hsnCode: "7108",
-    itemDescription: "18K Gold Cast Ingots for Diamond Tennis Bracelet Mounts",
-    natureOfProcessing: JobWorkProcessingType.CASTING_AND_MOLDING,
-    issuedPureGoldGrams: 28.00,
-    issuedAlloyGrams: 3.20,
-    issuedGrossMetalGrams: 31.20,
-    issuedDiamondCarats: 0,
-    issuedGemstoneCarats: 0,
-    declaredTaxableValueInr: 245000,
-    statutoryRule: "Rule 45(1) of CGST Rules, 2017 & Section 143",
-    status: Itc04ChallanStatus.RECONCILED_CLOSED,
-    issuedAt: new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString(),
-    dueReturnDate: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString().split("T")[0] ?? "2026-11-09",
-    securitySealNumber: "SEC-JW-9013",
-    authorizedBy: "Vikram Malhotra, Production Director",
-    challanQrPayload: JSON.stringify({
-      chl: "CHL/JW/2026-27/0043",
-      job: "JOB-2026-4821",
-      gstin: "27AAACJ8912K1Z5",
-      krg: "BHAVP3344J",
-      netG: 31.2,
-      val: 245000,
-    }),
-    createdAt: new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-  },
-];
-
-// In-memory store for Karigar Loss Settlements
-const KARIGAR_SETTLEMENTS_STORE: KarigarSettlementRecord[] = [
-  {
-    id: "set-01",
-    organizationId: DEFAULT_ORG_ID,
-    storeId: DEFAULT_STORE_ID,
-    jobOrderId: "job-4821",
-    jobNumber: "JOB-2026-4821",
-    karigarId: "krg-03",
-    karigarCode: "KRG-SUR-03",
-    karigarName: "Bhavesh & Sons Casting Works",
-    issuedGrossMetalGrams: 31.20,
-    returnedCraftedPieceGrams: 22.40,
-    returnedScrapMetalGrams: 8.52,
-    totalReturnedMetalGrams: 30.92,
-    unrecoveredLossGrams: 0.28,
-    actualLossPct: 0.897,
-    allowedTolerancePct: 1.00,
-    varianceLossPct: -0.103,
-    lossStatus: KarigarLossStatus.WITHIN_TOLERANCE,
-    excessFineGoldLossGrams: 0,
-    goldSpotFixRatePerGram: 7850,
-    grossShrinkagePenaltyInr: 0,
-    laborMakingChargesPayableInr: 18500,
-    netSettlementAmountInr: 18500,
-    settlementType: "LABOR_OFFSET",
-    supervisorPinVerified: true,
-    supervisorNotes: "Loss strictly within 1.0% casting tolerance. Full labor released.",
-    settledAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-    createdAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-  },
-];
-
 /**
- * List all Form GST ITC-04 Delivery Challans
+ * List all Form GST ITC-04 Delivery Challans from PostgreSQL
  */
-export async function listItc04ChallansService(orgId: string): Promise<Itc04ChallanRecord[]> {
-  return ITC04_CHALLANS_STORE.filter(
-    (c) => c.organizationId === orgId || c.organizationId === DEFAULT_ORG_ID,
-  );
+export async function listItc04ChallansService(
+  orgId: string,
+): Promise<Itc04ChallanRecord[]> {
+  return await listItc04ChallansFromDb(orgId);
 }
 
 /**
- * Get Form GST ITC-04 Challan by ID or Challan Number
+ * Get Form GST ITC-04 Challan by ID or Challan Number from PostgreSQL
  */
 export async function getItc04ChallanByIdService(
   orgId: string,
   idOrNumber: string,
 ): Promise<Itc04ChallanRecord> {
-  const challan = ITC04_CHALLANS_STORE.find(
-    (c) =>
-      (c.organizationId === orgId || c.organizationId === DEFAULT_ORG_ID) &&
-      (c.id === idOrNumber || c.challanNumber.toLowerCase() === idOrNumber.toLowerCase()),
-  );
-
+  const challan = await getItc04ChallanByIdOrNumberFromDb(orgId, idOrNumber);
   if (!challan) {
     throw new NotFoundError(`Form GST ITC-04 Challan ${idOrNumber} not found`);
   }
-
   return challan;
 }
 
 /**
- * Issue new statutory Form GST ITC-04 Delivery Challan
+ * Issue new statutory Form GST ITC-04 Delivery Challan (persisted to PostgreSQL)
  */
 export async function createItc04ChallanService(
   orgId: string,
@@ -220,7 +57,7 @@ export async function createItc04ChallanService(
   input: CreateItc04ChallanInput,
   userId?: string,
 ): Promise<Itc04ChallanRecord> {
-  const challanNumber = `CHL/JW/2026-27/${String(nextChallanSeq++).padStart(4, "0")}`;
+  const challanNumber = await getNextItc04ChallanNumberFromDb();
 
   const qrPayload = JSON.stringify({
     chl: challanNumber,
@@ -232,8 +69,9 @@ export async function createItc04ChallanService(
     seal: input.securitySealNumber,
   });
 
+  const now = new Date().toISOString();
   const record: Itc04ChallanRecord = {
-    id: `chl-${Date.now()}`,
+    id: `chl-${Date.now()}-${randomBytes(3).toString("hex")}`,
     organizationId: orgId,
     storeId: storeId || DEFAULT_STORE_ID,
     challanNumber,
@@ -259,20 +97,19 @@ export async function createItc04ChallanService(
     declaredTaxableValueInr: input.declaredTaxableValueInr,
     statutoryRule: "Rule 45(1) of CGST Rules, 2017 & Section 143",
     status: Itc04ChallanStatus.ISSUED_IN_TRANSIT,
-    issuedAt: new Date().toISOString(),
+    issuedAt: now,
     dueReturnDate: input.dueReturnDate,
     securitySealNumber: input.securitySealNumber,
     authorizedBy: input.authorizedBy,
     challanQrPayload: qrPayload,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
 
-  ITC04_CHALLANS_STORE.unshift(record);
+  const persisted = await insertItc04ChallanInDb(record);
 
-  // Record audit event
   try {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "STATUTORY_ITC04_CHALLAN_GENERATED",
       category: IamAuditCategory.STATUTORY_COMPLIANCE,
       severity: IamAuditSeverity.INFO,
@@ -291,14 +128,14 @@ export async function createItc04ChallanService(
       },
     });
   } catch {
-    // Non-fatal if audit logging is mocked
+    // Non-fatal if audit logging fails
   }
 
-  return record;
+  return persisted;
 }
 
 /**
- * Settle Karigar Shrinkage Loss & Reconcile Accounts
+ * Settle Karigar Shrinkage Loss & Reconcile Accounts in PostgreSQL
  */
 export async function settleKarigarLossService(
   orgId: string,
@@ -306,14 +143,18 @@ export async function settleKarigarLossService(
   input: SettleKarigarLossInput,
   userId?: string,
 ): Promise<KarigarSettlementRecord> {
-  // Validate supervisor authorization PIN (standard default 1234)
   if (!input.supervisorPin || input.supervisorPin !== "1234") {
     throw new BadRequestError("Invalid supervisor authorization PIN");
   }
 
   const totalReturned = input.returnedCraftedPieceGrams + input.returnedScrapMetalGrams;
-  const unrecoveredLossGrams = Math.max(0, Number((input.issuedGrossMetalGrams - totalReturned).toFixed(3)));
-  const actualLossPct = Number(((unrecoveredLossGrams / input.issuedGrossMetalGrams) * 100).toFixed(3));
+  const unrecoveredLossGrams = Math.max(
+    0,
+    Number((input.issuedGrossMetalGrams - totalReturned).toFixed(3)),
+  );
+  const actualLossPct = Number(
+    ((unrecoveredLossGrams / input.issuedGrossMetalGrams) * 100).toFixed(3),
+  );
   const varianceLossPct = Number((actualLossPct - input.allowedTolerancePct).toFixed(3));
 
   let lossStatus: KarigarLossStatus;
@@ -326,9 +167,14 @@ export async function settleKarigarLossService(
     grossShrinkagePenaltyInr = 0;
   } else if (varianceLossPct > 0.001) {
     lossStatus = KarigarLossStatus.EXCESS_LOSS_PENALIZED;
-    const allowedLossGrams = (input.issuedGrossMetalGrams * input.allowedTolerancePct) / 100;
-    excessFineGoldLossGrams = Number(Math.max(0, unrecoveredLossGrams - allowedLossGrams).toFixed(3));
-    grossShrinkagePenaltyInr = Math.round(excessFineGoldLossGrams * input.goldSpotFixRatePerGram);
+    const allowedLossGrams =
+      (input.issuedGrossMetalGrams * input.allowedTolerancePct) / 100;
+    excessFineGoldLossGrams = Number(
+      Math.max(0, unrecoveredLossGrams - allowedLossGrams).toFixed(3),
+    );
+    grossShrinkagePenaltyInr = Math.round(
+      excessFineGoldLossGrams * input.goldSpotFixRatePerGram,
+    );
   } else {
     lossStatus = KarigarLossStatus.WITHIN_TOLERANCE;
     excessFineGoldLossGrams = 0;
@@ -342,11 +188,12 @@ export async function settleKarigarLossService(
 
   const debitNoteNumber =
     lossStatus === KarigarLossStatus.EXCESS_LOSS_PENALIZED && grossShrinkagePenaltyInr > 0
-      ? `DBN-JW-2026-${String(nextDebitNoteSeq++).padStart(4, "0")}`
+      ? await getNextKarigarDebitNoteNumberFromDb()
       : undefined;
 
+  const now = new Date().toISOString();
   const settlement: KarigarSettlementRecord = {
-    id: `set-${Date.now()}`,
+    id: `set-${Date.now()}-${randomBytes(3).toString("hex")}`,
     organizationId: orgId,
     storeId: storeId || DEFAULT_STORE_ID,
     jobOrderId: input.jobOrderId,
@@ -372,22 +219,15 @@ export async function settleKarigarLossService(
     debitNoteNumber,
     supervisorPinVerified: true,
     supervisorNotes: input.supervisorNotes,
-    settledAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
+    settledAt: now,
+    createdAt: now,
   };
 
-  KARIGAR_SETTLEMENTS_STORE.unshift(settlement);
+  const persisted = await insertKarigarSettlementInDb(settlement);
+  await reconcileItc04ChallanByJobNumberInDb(orgId, input.jobNumber);
 
-  // Update associated challan status if present
-  const challan = ITC04_CHALLANS_STORE.find((c) => c.jobNumber === input.jobNumber);
-  if (challan) {
-    challan.status = Itc04ChallanStatus.RECONCILED_CLOSED;
-    challan.updatedAt = new Date().toISOString();
-  }
-
-  // Record audit event
   try {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "KARIGAR_LOSS_SETTLED",
       category: IamAuditCategory.STATUTORY_COMPLIANCE,
       severity: IamAuditSeverity.INFO,
@@ -407,19 +247,17 @@ export async function settleKarigarLossService(
       },
     });
   } catch {
-    // Non-fatal if audit logging is mocked
+    // Non-fatal if audit logging fails
   }
 
-  return settlement;
+  return persisted;
 }
 
 /**
- * List all Karigar Loss Settlements
+ * List all Karigar Loss Settlements from PostgreSQL
  */
 export async function listKarigarSettlementsService(
   orgId: string,
 ): Promise<KarigarSettlementRecord[]> {
-  return KARIGAR_SETTLEMENTS_STORE.filter(
-    (s) => s.organizationId === orgId || s.organizationId === DEFAULT_ORG_ID,
-  );
+  return await listKarigarSettlementsFromDb(orgId);
 }

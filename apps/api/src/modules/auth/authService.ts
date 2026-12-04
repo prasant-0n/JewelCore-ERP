@@ -39,6 +39,26 @@ import {
   updateUserPassword,
   registerFailedLoginAttempt,
   toUserPublic,
+  type WorkstationSession,
+  listActiveUserSessionsFromDb,
+  revokeUserSessionInDb,
+  revokeOtherUserSessionsInDb,
+  listIamAuditEventsFromDb,
+  insertIamAuditEventInDb,
+  listUserPasskeysFromDb,
+  insertUserPasskeyInDb,
+  deleteUserPasskeyInDb,
+  getUserSimulatedIpFromDb,
+  setUserSimulatedIpInDb,
+  insertBreakGlassSessionInDb,
+  getLatestBreakGlassSessionFromDb,
+  markBreakGlassExpiredInDb,
+  revokeBreakGlassSessionInDb,
+  listOrgDevicesFromDb,
+  findActiveOrgDeviceByStationCodeInDb,
+  insertOrgDeviceInDb,
+  revokeOrgDeviceInDb,
+  updateOrgDeviceTierInDb,
 } from "@jewelcore/database";
 import {
   hashPassword,
@@ -46,6 +66,8 @@ import {
   signAccessToken,
   signRefreshToken,
 } from "./authUtils.js";
+
+export type { WorkstationSession };
 
 export async function registerUserService(
   input: RegisterUserInput,
@@ -125,7 +147,7 @@ export async function loginService(input: LoginInput): Promise<AuthTokens> {
   // Successful authentication: update last login and reset counters
   await updateLastLogin(user.id);
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_LOGIN_SUCCESS",
     category: IamAuditCategory.AUTHENTICATION,
     severity: IamAuditSeverity.INFO,
@@ -191,9 +213,9 @@ export async function changePasswordService(
   await updateUserPassword(userId, newPasswordHash);
 
   // 4. Invalidate all other remote sessions for this user
-  revokeOtherUserSessions(userId, `sess_${userId}_current`);
+  await revokeOtherUserSessions(userId, `sess_${userId}_current`);
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_PASSWORD_ROTATED",
     category: IamAuditCategory.CREDENTIAL_SECURITY,
     severity: IamAuditSeverity.NOTICE,
@@ -212,113 +234,50 @@ export async function changePasswordService(
   };
 }
 
-export interface WorkstationSession {
-  id: string;
-  userId: string;
-  stationId: string;
-  storeCode: string;
-  storeName: string;
-  deviceType: "desktop" | "tablet" | "pos_terminal";
-  browser: string;
-  ipAddress: string;
-  isCurrent: boolean;
-  createdAt: string;
-  lastActiveAt: string;
-  status: "ACTIVE" | "REVOKED";
+// ============================================================================
+// Workstation Session Management (PostgreSQL Persisted)
+// ============================================================================
+
+export async function getActiveUserSessions(
+  userId: string,
+): Promise<WorkstationSession[]> {
+  return await listActiveUserSessionsFromDb(userId);
 }
 
-const userSessions = new Map<string, WorkstationSession[]>();
+export async function revokeUserSession(
+  userId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const revoked = await revokeUserSessionInDb(userId, sessionId);
+  if (!revoked) return false;
 
-export function getActiveUserSessions(userId: string): WorkstationSession[] {
-  let sessions = userSessions.get(userId);
-  if (!sessions) {
-    // Seed initial active showroom sessions for this operator
-    sessions = [
-      {
-        id: `sess_${userId}_current`,
-        userId,
-        stationId: "STATION-DESK-01",
-        storeCode: "HQ-MUM-01",
-        storeName: "Flagship Mumbai Atelier",
-        deviceType: "desktop",
-        browser: "Chrome 131 on Linux / Atelier Terminal",
-        ipAddress: "192.168.1.102 (Showroom LAN)",
-        isCurrent: true,
-        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: "ACTIVE",
-      },
-      {
-        id: `sess_${userId}_pos`,
-        userId,
-        stationId: "POS-TERMINAL-02",
-        storeCode: "HQ-MUM-01",
-        storeName: "Flagship Mumbai Atelier",
-        deviceType: "pos_terminal",
-        browser: "JewelCore Native POS Stand (Win11)",
-        ipAddress: "192.168.1.105 (Showroom LAN)",
-        isCurrent: false,
-        createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
-        lastActiveAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-        status: "ACTIVE",
-      },
-      {
-        id: `sess_${userId}_ipad`,
-        userId,
-        stationId: "SALON-IPAD-01",
-        storeCode: "HQ-MUM-01",
-        storeName: "Flagship Mumbai Atelier",
-        deviceType: "tablet",
-        browser: "Safari 18 on iPad Pro 12.9 (VIP Salon)",
-        ipAddress: "192.168.1.140 (Showroom Wi-Fi)",
-        isCurrent: false,
-        createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-        lastActiveAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-        status: "ACTIVE",
-      },
-    ];
-    userSessions.set(userId, sessions);
-  }
-  return sessions.filter((s) => s.status === "ACTIVE");
-}
-
-export function revokeUserSession(userId: string, sessionId: string): boolean {
-  const sessions = getActiveUserSessions(userId);
-  const session = sessions.find((s) => s.id === sessionId);
-  if (!session) return false;
-  session.status = "REVOKED";
-
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_SESSION_REVOKED",
     category: IamAuditCategory.WORKSTATION_ACCESS,
     severity: IamAuditSeverity.WARNING,
-    stationId: session.stationId,
-    ipAddress: session.ipAddress,
+    stationId: revoked.stationId,
+    ipAddress: revoked.ipAddress,
     actorUserId: userId,
     actorName: "Rachel R.",
     actorEmail: "rachel@jewelcore.internal",
     actorRole: "STORE_MANAGER",
-    details: `Remote workstation session ${session.stationId} terminated via Operator Workstation Panel`,
+    details: `Remote workstation session ${revoked.stationId} terminated via Operator Workstation Panel`,
   });
 
   return true;
 }
 
-export function revokeOtherUserSessions(
+export async function revokeOtherUserSessions(
   userId: string,
   currentSessionId: string,
-): number {
-  const sessions = getActiveUserSessions(userId);
-  let revokedCount = 0;
-  for (const s of sessions) {
-    if (s.id !== currentSessionId && !s.isCurrent) {
-      s.status = "REVOKED";
-      revokedCount++;
-    }
-  }
+): Promise<number> {
+  const revokedCount = await revokeOtherUserSessionsInDb(
+    userId,
+    currentSessionId,
+  );
 
   if (revokedCount > 0) {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_SESSIONS_REVOKE_ALL",
       category: IamAuditCategory.WORKSTATION_ACCESS,
       severity: IamAuditSeverity.WARNING,
@@ -335,133 +294,20 @@ export function revokeOtherUserSessions(
   return revokedCount;
 }
 
-/**
- * In-memory Forensic IAM Security Audit Stream
- */
-const forensicIamAuditEvents: IamAuditEvent[] = [
-  {
-    id: "iam_evt_01",
-    timestamp: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
-    action: "AUTH_LOGIN_SUCCESS",
-    category: IamAuditCategory.AUTHENTICATION,
-    severity: IamAuditSeverity.INFO,
-    stationId: "MAIN-SHOWROOM-DESK-01",
-    ipAddress: "192.168.1.102 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "Argon2id primary password authenticated successfully on Main Showroom Desk",
-  },
-  {
-    id: "iam_evt_02",
-    timestamp: new Date(Date.now() - 118 * 60 * 1000).toISOString(),
-    action: "AUTH_MFA_CHALLENGE_VERIFIED",
-    category: IamAuditCategory.AUTHENTICATION,
-    severity: IamAuditSeverity.NOTICE,
-    stationId: "MAIN-SHOWROOM-DESK-01",
-    ipAddress: "192.168.1.102 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "RFC 6238 TOTP hardware authenticator token verified",
-  },
-  {
-    id: "iam_evt_03",
-    timestamp: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
-    action: "AUTH_INACTIVITY_LOCKED",
-    category: IamAuditCategory.WORKSTATION_ACCESS,
-    severity: IamAuditSeverity.NOTICE,
-    stationId: "POS-TERMINAL-02",
-    ipAddress: "192.168.1.105 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "Workstation auto-locked after 300s of inactivity on showroom counter",
-  },
-  {
-    id: "iam_evt_04",
-    timestamp: new Date(Date.now() - 68 * 60 * 1000).toISOString(),
-    action: "AUTH_PIN_UNLOCKED",
-    category: IamAuditCategory.WORKSTATION_ACCESS,
-    severity: IamAuditSeverity.INFO,
-    stationId: "POS-TERMINAL-02",
-    ipAddress: "192.168.1.105 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "Workstation session resumed via 4-digit showroom PIN entry",
-  },
-  {
-    id: "iam_evt_05",
-    timestamp: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
-    action: "AUTH_DELEGATION_GRANTED",
-    category: IamAuditCategory.PRIVILEGE_ELEVATION,
-    severity: IamAuditSeverity.WARNING,
-    stationId: "MAIN-SHOWROOM-DESK-01",
-    ipAddress: "192.168.1.102 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "Time-bound privilege elevation to Acting Store Manager co-signed by Supervisor Vikram M. (Duration: 2h)",
-  },
-  {
-    id: "iam_evt_06",
-    timestamp: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-    action: "AUTH_PASSWORD_ROTATED",
-    category: IamAuditCategory.CREDENTIAL_SECURITY,
-    severity: IamAuditSeverity.NOTICE,
-    stationId: "MAIN-SHOWROOM-DESK-01",
-    ipAddress: "192.168.1.102 (Showroom LAN)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "NIST SP 800-63B password rotation verified (Military Grade entropy); remote sessions invalidated",
-  },
-  {
-    id: "iam_evt_07",
-    timestamp: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-    action: "AUTH_SESSION_REVOKED",
-    category: IamAuditCategory.WORKSTATION_ACCESS,
-    severity: IamAuditSeverity.WARNING,
-    stationId: "SALON-IPAD-01",
-    ipAddress: "192.168.1.140 (Showroom Wi-Fi)",
-    actorUserId: "0192e300-0002-7000-8000-000000000001",
-    actorName: "Rachel R.",
-    actorEmail: "rachel@jewelcore.internal",
-    actorRole: "STORE_MANAGER",
-    details: "Remote salon iPad session terminated via Workstation Sessions Manager",
-  },
-];
+// ============================================================================
+// Forensic IAM Security Audit Stream (PostgreSQL Append-Only)
+// ============================================================================
 
-export function getIamAuditEvents(filters?: {
+export async function getIamAuditEvents(filters?: {
   category?: string;
   severity?: string;
   stationId?: string;
   limit?: number;
-}): IamAuditEvent[] {
-  let list = [...forensicIamAuditEvents];
-  if (filters?.category && filters.category !== "ALL") {
-    list = list.filter((e) => e.category === filters.category);
-  }
-  if (filters?.severity && filters.severity !== "ALL") {
-    list = list.filter((e) => e.severity === filters.severity);
-  }
-  if (filters?.stationId) {
-    list = list.filter((e) => e.stationId.toLowerCase().includes(filters.stationId!.toLowerCase()));
-  }
-  // Sort descending by timestamp
-  list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  const limit = filters?.limit ?? 50;
-  return list.slice(0, limit);
+}): Promise<IamAuditEvent[]> {
+  return await listIamAuditEventsFromDb(filters);
 }
 
-export function recordIamAuditEvent(event: {
+export async function recordIamAuditEvent(event: {
   action: string;
   category?: IamAuditCategory;
   severity?: IamAuditSeverity;
@@ -473,7 +319,7 @@ export function recordIamAuditEvent(event: {
   actorRole?: string;
   details: string;
   metadata?: Record<string, unknown>;
-}): IamAuditEvent {
+}): Promise<IamAuditEvent> {
   const newEvent: IamAuditEvent = {
     id: `iam_evt_${Date.now()}_${randomBytes(4).toString("hex")}`,
     timestamp: new Date().toISOString(),
@@ -490,52 +336,21 @@ export function recordIamAuditEvent(event: {
     metadata: event.metadata,
   };
 
-  forensicIamAuditEvents.unshift(newEvent);
-  return newEvent;
+  return await insertIamAuditEventInDb(newEvent);
 }
 
-/**
- * FIDO2 / WebAuthn Hardware Passkey Storage & Management
- */
-const userPasskeys = new Map<string, PasskeyRecord[]>();
+// ============================================================================
+// FIDO2 / WebAuthn Hardware Passkey Storage & Management (PostgreSQL Persisted)
+// ============================================================================
 
-export function getUserPasskeys(userId: string): PasskeyRecord[] {
-  let passkeys = userPasskeys.get(userId);
-  if (!passkeys) {
-    passkeys = [
-      {
-        id: `passkey_${userId}_yubi`,
-        userId,
-        name: "YubiKey 5 NFC (Vault Custody Key)",
-        credentialId: "yubi_cred_0192e3008f3a9e2b1c4d",
-        publicKey: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9f2837bc90ef14ab",
-        transports: ["usb", "nfc"],
-        aaguid: "cbfe4eaf-3530-4966-86e1-118817da7793",
-        createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-        lastUsedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: `passkey_${userId}_touchid`,
-        userId,
-        name: "Apple TouchID (Atelier Main Terminal)",
-        credentialId: "touchid_cred_0192e3009a12fe4c5b6a",
-        publicKey: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE8a1456de10cb99fd",
-        transports: ["internal"],
-        aaguid: "adce0002-35bc-c60a-648b-0b25f1f05503",
-        createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-        lastUsedAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-      },
-    ];
-    userPasskeys.set(userId, passkeys);
-  }
-  return passkeys;
+export async function getUserPasskeys(userId: string): Promise<PasskeyRecord[]> {
+  return await listUserPasskeysFromDb(userId);
 }
 
-export function registerUserPasskey(
+export async function registerUserPasskey(
   userId: string,
   input: RegisterPasskeyInput,
-): PasskeyRecord {
-  const passkeys = getUserPasskeys(userId);
+): Promise<PasskeyRecord> {
   const newPasskey: PasskeyRecord = {
     id: `passkey_${Date.now()}_${randomBytes(4).toString("hex")}`,
     userId,
@@ -548,10 +363,9 @@ export function registerUserPasskey(
     lastUsedAt: new Date().toISOString(),
   };
 
-  passkeys.push(newPasskey);
-  userPasskeys.set(userId, passkeys);
+  const persisted = await insertUserPasskeyInDb(newPasskey);
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_PASSKEY_REGISTERED",
     category: IamAuditCategory.CREDENTIAL_SECURITY,
     severity: IamAuditSeverity.NOTICE,
@@ -563,49 +377,47 @@ export function registerUserPasskey(
     actorRole: "STORE_MANAGER",
     details: `Enrolled new FIDO2 hardware passkey '${input.name}' (Transports: ${input.transports.join(", ")})`,
     metadata: {
-      passkeyId: newPasskey.id,
-      name: newPasskey.name,
-      transports: newPasskey.transports,
-      aaguid: newPasskey.aaguid,
+      passkeyId: persisted.id,
+      name: persisted.name,
+      transports: persisted.transports,
+      aaguid: persisted.aaguid,
     },
   });
 
-  return newPasskey;
+  return persisted;
 }
 
-export function revokeUserPasskey(userId: string, passkeyId: string): boolean {
-  const passkeys = getUserPasskeys(userId);
-  const index = passkeys.findIndex((p) => p.id === passkeyId);
-  if (index === -1) return false;
+export async function revokeUserPasskey(
+  userId: string,
+  passkeyId: string,
+): Promise<boolean> {
+  const revoked = await deleteUserPasskeyInDb(userId, passkeyId);
+  if (!revoked) return false;
 
-  const [revoked] = passkeys.splice(index, 1);
-  userPasskeys.set(userId, passkeys);
-
-  if (revoked) {
-    recordIamAuditEvent({
-      action: "AUTH_PASSKEY_REVOKED",
-      category: IamAuditCategory.CREDENTIAL_SECURITY,
-      severity: IamAuditSeverity.WARNING,
-      stationId: "MAIN-SHOWROOM-DESK-01",
-      ipAddress: "192.168.1.102 (Showroom LAN)",
-      actorUserId: userId,
-      actorName: "Rachel R.",
-      actorEmail: "rachel@jewelcore.internal",
-      actorRole: "STORE_MANAGER",
-      details: `Revoked FIDO2 hardware passkey '${revoked.name}'`,
-      metadata: {
-        revokedPasskeyId: revoked.id,
-        name: revoked.name,
-      },
-    });
-  }
+  await recordIamAuditEvent({
+    action: "AUTH_PASSKEY_REVOKED",
+    category: IamAuditCategory.CREDENTIAL_SECURITY,
+    severity: IamAuditSeverity.WARNING,
+    stationId: "MAIN-SHOWROOM-DESK-01",
+    ipAddress: "192.168.1.102 (Showroom LAN)",
+    actorUserId: userId,
+    actorName: "Rachel R.",
+    actorEmail: "rachel@jewelcore.internal",
+    actorRole: "STORE_MANAGER",
+    details: `Revoked FIDO2 hardware passkey '${revoked.name}'`,
+    metadata: {
+      revokedPasskeyId: revoked.id,
+      name: revoked.name,
+    },
+  });
 
   return true;
 }
 
-/**
- * Showroom LAN Geofencing & Subnet CIDR Enforcement (Milestone 6)
- */
+// ============================================================================
+// Showroom LAN Geofencing & Subnet CIDR Enforcement (Milestone 6)
+// ============================================================================
+
 const AUTHORIZED_SHOWROOM_SUBNETS: AuthorizedSubnet[] = [
   {
     id: "subnet_mum_floor",
@@ -637,17 +449,7 @@ const AUTHORIZED_SHOWROOM_SUBNETS: AuthorizedSubnet[] = [
   },
 ];
 
-const userSimulatedIps = new Map<string, string>();
-
-export function getWorkstationNetworkProfile(
-  userId: string,
-  incomingIp?: string,
-): WorkstationNetworkProfile {
-  const currentIp =
-    userSimulatedIps.get(userId) ||
-    incomingIp ||
-    "192.168.1.102";
-
+function buildNetworkProfile(currentIp: string): WorkstationNetworkProfile {
   const isTrusted =
     currentIp.startsWith("192.168.1.") ||
     currentIp.startsWith("192.168.2.") ||
@@ -683,16 +485,25 @@ export function getWorkstationNetworkProfile(
   };
 }
 
-export function simulateWorkstationNetworkIp(
+export async function getWorkstationNetworkProfile(
+  userId: string,
+  incomingIp?: string,
+): Promise<WorkstationNetworkProfile> {
+  const simulatedIp = await getUserSimulatedIpFromDb(userId);
+  const currentIp = simulatedIp || incomingIp || "192.168.1.102";
+  return buildNetworkProfile(currentIp);
+}
+
+export async function simulateWorkstationNetworkIp(
   userId: string,
   input: SimulateNetworkIpInput,
-): WorkstationNetworkProfile {
-  userSimulatedIps.set(userId, input.ipAddress);
+): Promise<WorkstationNetworkProfile> {
+  await setUserSimulatedIpInDb(userId, input.ipAddress);
 
-  const profile = getWorkstationNetworkProfile(userId, input.ipAddress);
+  const profile = buildNetworkProfile(input.ipAddress);
 
   if (profile.isTrustedSubnet) {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_NETWORK_PERIMETER_EVALUATED",
       category: IamAuditCategory.WORKSTATION_ACCESS,
       severity: IamAuditSeverity.INFO,
@@ -706,7 +517,7 @@ export function simulateWorkstationNetworkIp(
       metadata: { subnet: profile.subnetCidr, status: profile.perimeterStatus },
     });
   } else {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_NETWORK_PERIMETER_RESTRICTED",
       category: IamAuditCategory.WORKSTATION_ACCESS,
       severity: IamAuditSeverity.WARNING,
@@ -724,28 +535,26 @@ export function simulateWorkstationNetworkIp(
   return profile;
 }
 
-/**
- * Step-Up High-Assurance Verification & Quorum Service (Milestone 7)
- */
-export function verifyStepUpService(
+// ============================================================================
+// Step-Up High-Assurance Verification & Quorum Service (Milestone 7)
+// ============================================================================
+
+export async function verifyStepUpService(
   userId: string,
   input: StepUpVerificationInput,
-): StepUpVerificationResult {
+): Promise<StepUpVerificationResult> {
   let isValid = false;
 
   if (input.method === StepUpMethod.WEBAUTHN_PASSKEY) {
-    // Valid passkey touch / assertion
     isValid = input.credential !== "INVALID" && input.credential.length > 0;
   } else if (input.method === StepUpMethod.SUPERVISOR_QUORUM) {
-    // Supervisor dual-key co-signing PIN
     isValid = input.credential === "1234" || input.credential === "9999";
   } else if (input.method === StepUpMethod.SECURITY_PIN) {
-    // Showroom operator fast-PIN
     isValid = input.credential === "1234" || input.credential === "9999";
   }
 
   if (!isValid) {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_STEP_UP_REJECTED",
       category: IamAuditCategory.AUTHENTICATION,
       severity: IamAuditSeverity.WARNING,
@@ -774,7 +583,7 @@ export function verifyStepUpService(
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
   const verifiedAt = new Date().toISOString();
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_STEP_UP_VERIFIED",
     category: IamAuditCategory.AUTHENTICATION,
     severity: IamAuditSeverity.NOTICE,
@@ -804,16 +613,14 @@ export function verifyStepUpService(
   };
 }
 
-/**
- * Break-Glass Emergency Bypass Protocol (Milestone 8 / NIST SP 800-53 / SOC 2)
- */
-const activeBreakGlassSessions = new Map<string, BreakGlassSession>();
+// ============================================================================
+// Break-Glass Emergency Bypass Protocol (Milestone 8 / NIST SP 800-53 / SOC 2)
+// ============================================================================
 
-export function activateBreakGlassService(
+export async function activateBreakGlassService(
   userId: string,
   input: BreakGlassActivationInput,
-): BreakGlassSession {
-  // Validate emergency master passphrase / PIN
+): Promise<BreakGlassSession> {
   const validPassphrases = [
     "JEWELCORE-BREAK-GLASS-2026",
     "JEWELCORE-EMERGENCY-9921",
@@ -825,7 +632,7 @@ export function activateBreakGlassService(
 
   const isMasterKeyValid = validPassphrases.includes(input.masterPassphrase);
   if (!isMasterKeyValid) {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_BREAK_GLASS_TRIGGERED",
       category: IamAuditCategory.PRIVILEGE_ELEVATION,
       severity: IamAuditSeverity.CRITICAL,
@@ -867,9 +674,9 @@ export function activateBreakGlassService(
     isActive: true,
   };
 
-  activeBreakGlassSessions.set(userId, session);
+  const persisted = await insertBreakGlassSessionInDb(session);
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_BREAK_GLASS_TRIGGERED",
     category: IamAuditCategory.PRIVILEGE_ELEVATION,
     severity: IamAuditSeverity.CRITICAL,
@@ -879,28 +686,30 @@ export function activateBreakGlassService(
     actorName: "Rachel R.",
     actorEmail: "rachel@jewelcore.internal",
     actorRole: "STORE_MANAGER",
-    details: `🚨 NIST SP 800-53 BREAK-GLASS EMERGENCY ACTIVATED (${input.durationMinutes}m TTL). Justification: ${input.reason} [Ref: ${input.incidentRef}]`,
+    details: `NIST SP 800-53 BREAK-GLASS EMERGENCY ACTIVATED (${input.durationMinutes}m TTL). Justification: ${input.reason} [Ref: ${input.incidentRef}]`,
     metadata: {
-      sessionId: session.id,
-      incidentRef: session.incidentRef,
-      durationMinutes: session.durationMinutes,
-      expiresAt: session.expiresAt,
-      reason: session.reason,
+      sessionId: persisted.id,
+      incidentRef: persisted.incidentRef,
+      durationMinutes: persisted.durationMinutes,
+      expiresAt: persisted.expiresAt,
+      reason: persisted.reason,
     },
   });
 
-  return session;
+  return persisted;
 }
 
-export function getBreakGlassStatusService(userId: string): BreakGlassStatus {
-  const session = activeBreakGlassSessions.get(userId);
+export async function getBreakGlassStatusService(
+  userId: string,
+): Promise<BreakGlassStatus> {
+  const session = await getLatestBreakGlassSessionFromDb(userId);
   if (!session) {
     return { isActive: false, activeSession: null };
   }
 
   if (session.isActive && new Date(session.expiresAt) <= new Date()) {
-    session.isActive = false;
-    recordIamAuditEvent({
+    await markBreakGlassExpiredInDb(session.id);
+    await recordIamAuditEvent({
       action: "AUTH_BREAK_GLASS_EXPIRED",
       category: IamAuditCategory.PRIVILEGE_ELEVATION,
       severity: IamAuditSeverity.NOTICE,
@@ -925,20 +734,16 @@ export function getBreakGlassStatusService(userId: string): BreakGlassStatus {
   };
 }
 
-export function revokeBreakGlassService(
+export async function revokeBreakGlassService(
   userId: string,
   revokedById?: string,
-): boolean {
-  const session = activeBreakGlassSessions.get(userId);
-  if (!session || !session.isActive) {
+): Promise<boolean> {
+  const revoked = await revokeBreakGlassSessionInDb(userId, revokedById || userId);
+  if (!revoked) {
     return false;
   }
 
-  session.isActive = false;
-  session.revokedAt = new Date().toISOString();
-  session.revokedBy = revokedById || userId;
-
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_BREAK_GLASS_REVOKED",
     category: IamAuditCategory.PRIVILEGE_ELEVATION,
     severity: IamAuditSeverity.WARNING,
@@ -948,97 +753,41 @@ export function revokeBreakGlassService(
     actorName: "Rachel R.",
     actorEmail: "rachel@jewelcore.internal",
     actorRole: "STORE_MANAGER",
-    details: `Break-Glass emergency elevation relinquished early by operator [Ref: ${session.incidentRef}]`,
+    details: `Break-Glass emergency elevation relinquished early by operator [Ref: ${revoked.incidentRef}]`,
     metadata: {
-      sessionId: session.id,
-      incidentRef: session.incidentRef,
-      revokedAt: session.revokedAt,
-      revokedBy: session.revokedBy,
+      sessionId: revoked.id,
+      incidentRef: revoked.incidentRef,
+      revokedAt: revoked.revokedAt,
+      revokedBy: revoked.revokedBy,
     },
   });
 
   return true;
 }
 
-/**
- * Hardware Security Token Binding & Device Fingerprinting (Milestone 10 / NIST SP 800-63B AAL3)
- */
-const orgDevices = new Map<string, WorkstationDevice[]>();
+// ============================================================================
+// Hardware Security Token Binding & Device Fingerprinting (Milestone 10 / AAL3)
+// ============================================================================
 
-export function getOrganizationDevices(
+export async function getOrganizationDevices(
   orgId: string,
   currentUserId: string,
-): WorkstationDevice[] {
-  let devices = orgDevices.get(orgId);
-  if (!devices) {
-    devices = [
-      {
-        id: "dev_desk_01",
-        organizationId: orgId,
-        stationCode: "STATION-DESK-01",
-        deviceName: "Flagship Mumbai Atelier Terminal #01",
-        deviceFingerprint: "fp_9f8a42b10c8973d4a6e5b2c1f0e9d8a7c6b5a493",
-        trustTier: DeviceTrustTier.TIER_1_VAULT_TERMINAL,
-        status: DeviceBindingStatus.ACTIVE_BOUND,
-        enrolledByUserId: currentUserId,
-        enrolledByUserName: "Rachel R. (Store Branch Manager)",
-        enrolledAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString(),
-        lastHeartbeatAt: new Date().toISOString(),
-        ipAddress: "192.168.1.102 (Showroom LAN)",
-        hardwareSecurityModule: "Apple T2 / Secure Enclave (SEP)",
-        residentKeyEnforced: true,
-      },
-      {
-        id: "dev_pos_02",
-        organizationId: orgId,
-        stationCode: "POS-TERMINAL-02",
-        deviceName: "Showroom POS Counter Register #02",
-        deviceFingerprint: "fp_8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b",
-        trustTier: DeviceTrustTier.TIER_2_POS_REGISTER,
-        status: DeviceBindingStatus.ACTIVE_BOUND,
-        enrolledByUserId: currentUserId,
-        enrolledByUserName: "Rachel R. (Store Branch Manager)",
-        enrolledAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-        lastHeartbeatAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-        ipAddress: "192.168.1.105 (Showroom LAN)",
-        hardwareSecurityModule: "Intel PTT TPM 2.0 / FIPS 140-2",
-        residentKeyEnforced: true,
-      },
-      {
-        id: "dev_salon_01",
-        organizationId: orgId,
-        stationCode: "SALON-IPAD-01",
-        deviceName: "Private VIP Salon Concierge Tablet",
-        deviceFingerprint: "fp_7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b",
-        trustTier: DeviceTrustTier.TIER_3_SALON_TABLET,
-        status: DeviceBindingStatus.ACTIVE_BOUND,
-        enrolledByUserId: currentUserId,
-        enrolledByUserName: "Rachel R. (Store Branch Manager)",
-        enrolledAt: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString(),
-        lastHeartbeatAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
-        ipAddress: "192.168.1.120 (Showroom WLAN)",
-        hardwareSecurityModule: "Apple Secure Enclave A16",
-        residentKeyEnforced: true,
-      },
-    ];
-    orgDevices.set(orgId, devices);
-  }
-  return devices;
+): Promise<WorkstationDevice[]> {
+  return await listOrgDevicesFromDb(orgId, currentUserId);
 }
 
-export function registerOrganizationDevice(
+export async function registerOrganizationDevice(
   orgId: string,
   userId: string,
   input: RegisterWorkstationDeviceInput,
   userName?: string,
-): WorkstationDevice {
-  // Validate supervisor PIN if provided
+): Promise<WorkstationDevice> {
   if (
     input.supervisorPin &&
     input.supervisorPin !== "1234" &&
     input.supervisorPin !== "9999"
   ) {
-    recordIamAuditEvent({
+    await recordIamAuditEvent({
       action: "AUTH_DEVICE_CHALLENGE_FAILED",
       category: IamAuditCategory.HARDWARE_BINDING,
       severity: IamAuditSeverity.WARNING,
@@ -1056,13 +805,12 @@ export function registerOrganizationDevice(
     );
   }
 
-  const devices = getOrganizationDevices(orgId, userId);
-
-  const existing = devices.find(
-    (d) =>
-      d.stationCode.toUpperCase() === input.stationCode.trim().toUpperCase(),
+  const existing = await findActiveOrgDeviceByStationCodeInDb(
+    orgId,
+    input.stationCode,
+    userId,
   );
-  if (existing && existing.status === DeviceBindingStatus.ACTIVE_BOUND) {
+  if (existing) {
     throw new ConflictError(
       `Device with station code '${input.stationCode}' is already registered and active.`,
     );
@@ -1072,6 +820,7 @@ export function registerOrganizationDevice(
     input.deviceFingerprint ||
     `fp_${Date.now().toString(16)}_${randomBytes(6).toString("hex")}`;
 
+  const now = new Date().toISOString();
   const newDevice: WorkstationDevice = {
     id: `dev_${Date.now()}_${randomBytes(4).toString("hex")}`,
     organizationId: orgId,
@@ -1082,53 +831,49 @@ export function registerOrganizationDevice(
     status: DeviceBindingStatus.ACTIVE_BOUND,
     enrolledByUserId: userId,
     enrolledByUserName: userName || "Rachel R. (Store Branch Manager)",
-    enrolledAt: new Date().toISOString(),
-    lastHeartbeatAt: new Date().toISOString(),
+    enrolledAt: now,
+    lastHeartbeatAt: now,
     ipAddress: "192.168.1.102 (Showroom LAN)",
     hardwareSecurityModule:
       input.hardwareSecurityModule || "YubiKey FIPS 140-3 / WebAuthn AAL3",
     residentKeyEnforced: input.residentKeyEnforced ?? true,
   };
 
-  devices.unshift(newDevice);
-  orgDevices.set(orgId, devices);
+  const persisted = await insertOrgDeviceInDb(newDevice);
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_DEVICE_BOUND",
     category: IamAuditCategory.HARDWARE_BINDING,
     severity: IamAuditSeverity.NOTICE,
-    stationId: newDevice.stationCode,
-    ipAddress: newDevice.ipAddress,
+    stationId: persisted.stationCode,
+    ipAddress: persisted.ipAddress,
     actorUserId: userId,
     actorName: userName || "Rachel R.",
     actorEmail: "rachel@jewelcore.internal",
     actorRole: "STORE_MANAGER",
-    details: `Hardware device ${newDevice.stationCode} ('${newDevice.deviceName}') enrolled under ${newDevice.trustTier} (AAL3 Bound)`,
+    details: `Hardware device ${persisted.stationCode} ('${persisted.deviceName}') enrolled under ${persisted.trustTier} (AAL3 Bound)`,
     metadata: {
-      deviceId: newDevice.id,
-      stationCode: newDevice.stationCode,
-      deviceFingerprint: newDevice.deviceFingerprint,
-      trustTier: newDevice.trustTier,
-      hsm: newDevice.hardwareSecurityModule,
+      deviceId: persisted.id,
+      stationCode: persisted.stationCode,
+      deviceFingerprint: persisted.deviceFingerprint,
+      trustTier: persisted.trustTier,
+      hsm: persisted.hardwareSecurityModule,
     },
   });
 
-  return newDevice;
+  return persisted;
 }
 
-export function revokeOrganizationDevice(
+export async function revokeOrganizationDevice(
   orgId: string,
   userId: string,
   deviceId: string,
   userName?: string,
-): boolean {
-  const devices = getOrganizationDevices(orgId, userId);
-  const device = devices.find((d) => d.id === deviceId);
+): Promise<boolean> {
+  const device = await revokeOrgDeviceInDb(orgId, deviceId, userId);
   if (!device) return false;
 
-  device.status = DeviceBindingStatus.REVOKED;
-
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_DEVICE_REVOKED",
     category: IamAuditCategory.HARDWARE_BINDING,
     severity: IamAuditSeverity.CRITICAL,
@@ -1149,46 +894,48 @@ export function revokeOrganizationDevice(
   return true;
 }
 
-export function updateOrganizationDeviceTier(
+export async function updateOrganizationDeviceTier(
   orgId: string,
   userId: string,
   deviceId: string,
   input: UpdateDeviceTrustTierInput,
   userName?: string,
-): WorkstationDevice {
-  const devices = getOrganizationDevices(orgId, userId);
-  const device = devices.find((d) => d.id === deviceId);
-  if (!device) {
+): Promise<WorkstationDevice> {
+  const devices = await getOrganizationDevices(orgId, userId);
+  const previous = devices.find((d) => d.id === deviceId);
+  if (!previous) {
     throw new NotFoundError("Device", deviceId);
   }
 
-  const oldTier = device.trustTier;
-  device.trustTier = input.trustTier;
+  const updated = await updateOrgDeviceTierInDb(
+    orgId,
+    deviceId,
+    input.trustTier,
+    userId,
+  );
+  if (!updated) {
+    throw new NotFoundError("Device", deviceId);
+  }
 
-  recordIamAuditEvent({
+  await recordIamAuditEvent({
     action: "AUTH_DEVICE_TIER_UPDATED",
     category: IamAuditCategory.HARDWARE_BINDING,
     severity: IamAuditSeverity.WARNING,
-    stationId: device.stationCode,
-    ipAddress: device.ipAddress,
+    stationId: updated.stationCode,
+    ipAddress: updated.ipAddress,
     actorUserId: userId,
     actorName: userName || "Rachel R.",
     actorEmail: "rachel@jewelcore.internal",
     actorRole: "STORE_MANAGER",
-    details: `Workstation trust tier updated for ${device.stationCode} from ${oldTier} to ${input.trustTier}. Reason: ${input.reason || "Administrative reassignment"}`,
+    details: `Workstation trust tier updated for ${updated.stationCode} from ${previous.trustTier} to ${input.trustTier}. Reason: ${input.reason || "Administrative reassignment"}`,
     metadata: {
-      deviceId: device.id,
-      stationCode: device.stationCode,
-      oldTier,
+      deviceId: updated.id,
+      stationCode: updated.stationCode,
+      oldTier: previous.trustTier,
       newTier: input.trustTier,
       reason: input.reason,
     },
   });
 
-  return device;
+  return updated;
 }
-
-
-
-
-

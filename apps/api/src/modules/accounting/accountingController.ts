@@ -181,7 +181,7 @@ export async function listEInvoicesHandler(
     const status = req.query.status as string | undefined;
     const search = req.query.search as string | undefined;
 
-    const items = listEInvoices(orgId, { status, search });
+    const items = await listEInvoices(orgId, { status, search });
 
     res.status(200).json({
       success: true,
@@ -207,7 +207,7 @@ export async function generateIrnHandler(
     const userName = (req.user as any)?.name ?? "Rachel R.";
 
     const validated = generateIrnSchema.parse(req.body);
-    const invoice = generateIrnService(orgId, userId, validated, userName);
+    const invoice = await generateIrnService(orgId, userId, validated, userName);
 
     res.status(200).json({
       success: true,
@@ -233,7 +233,7 @@ export async function generateEWayBillHandler(
     const userName = (req.user as any)?.name ?? "Rachel R.";
 
     const validated = generateEWayBillSchema.parse(req.body);
-    const invoice = generateEWayBillService(orgId, userId, validated, userName);
+    const invoice = await generateEWayBillService(orgId, userId, validated, userName);
 
     res.status(200).json({
       success: true,
@@ -259,7 +259,7 @@ export async function cancelEInvoiceHandler(
     const userName = (req.user as any)?.name ?? "Rachel R.";
 
     const validated = cancelEInvoiceSchema.parse(req.body);
-    const invoice = cancelEInvoiceService(orgId, userId, validated, userName);
+    const invoice = await cancelEInvoiceService(orgId, userId, validated, userName);
 
     res.status(200).json({
       success: true,
@@ -285,7 +285,7 @@ export async function cancelEWayBillHandler(
     const userName = (req.user as any)?.name ?? "Rachel R.";
 
     const validated = cancelEWayBillSchema.parse(req.body);
-    const invoice = cancelEWayBillService(orgId, userId, validated, userName);
+    const invoice = await cancelEWayBillService(orgId, userId, validated, userName);
 
     res.status(200).json({
       success: true,

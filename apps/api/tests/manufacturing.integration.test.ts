@@ -2,6 +2,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { telemetryService } from "../src/modules/telemetry/telemetryService.js";
+import { query, closePool } from "@jewelcore/database";
 
 describe("Atelier Manufacturing & Karigar Work Orders API (FEAT-MFG-01)", () => {
   const app = createApp();
@@ -9,8 +10,34 @@ describe("Atelier Manufacturing & Karigar Work Orders API (FEAT-MFG-01)", () => 
   let createdBomId: string;
   let createdJobId: string;
 
-  afterAll(() => {
-    telemetryService.destroy();
+  afterAll(async () => {
+    try {
+      await query(
+        `UPDATE itc04_challans
+         SET status = 'PARTIALLY_RETURNED', updated_at = CURRENT_TIMESTAMP
+         WHERE id = 'chl-02'`,
+      );
+      await query(
+        `DELETE FROM itc04_challans
+         WHERE id NOT IN ('chl-01', 'chl-02', 'chl-03') AND job_number = 'JOB-2026-4822'`,
+      );
+      await query(
+        `DELETE FROM karigar_settlements
+         WHERE id <> 'set-01' AND job_number = 'JOB-2026-4820'`,
+      );
+      if (createdJobId) {
+        await query(`DELETE FROM manufacturing_job_orders WHERE id = $1`, [createdJobId]);
+      }
+      if (createdBomId) {
+        await query(`DELETE FROM bills_of_materials WHERE id = $1`, [createdBomId]);
+      }
+      if (createdKarigarId) {
+        await query(`DELETE FROM karigars WHERE id = $1`, [createdKarigarId]);
+      }
+    } finally {
+      telemetryService.destroy();
+      await closePool();
+    }
   });
 
   describe("Karigars API", () => {

@@ -1042,11 +1042,14 @@ export async function listHuidRecordsHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const orgId = req.user?.orgId ?? req.storeContext?.organizationId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId =
+      req.user?.orgId ??
+      req.storeContext?.organizationId ??
+      "0192e300-0000-7000-8000-000000000001";
     const status = req.query.status as string | undefined;
     const search = req.query.search as string | undefined;
 
-    const records = listHuidRecords(orgId, { status, search });
+    const records = await listHuidRecords(orgId, { status, search });
 
     res.status(200).json({
       success: true,
@@ -1067,12 +1070,23 @@ export async function registerHuidHandler(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const orgId = req.user?.orgId ?? req.storeContext?.organizationId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId =
+      req.user?.orgId ??
+      req.storeContext?.organizationId ??
+      "0192e300-0000-7000-8000-000000000001";
+    const storeId =
+      req.storeContext?.storeId ?? "0192e300-0001-7000-8000-000000000001";
     const userId = req.user?.userId ?? "0192e300-0002-7000-8000-000000000001";
     const userName = (req.user as any)?.name ?? "Dr. A. Joshi";
 
     const validated = registerHuidSchema.parse(req.body);
-    const record = registerHuidService(orgId, userId, validated, userName);
+    const record = await registerHuidService(
+      orgId,
+      userId,
+      validated,
+      userName,
+      storeId,
+    );
 
     res.status(201).json({
       success: true,
@@ -1099,7 +1113,7 @@ export async function verifyHuidHandler(
       throw new BadRequestError("HUID parameter must be strictly 6 alphanumeric characters");
     }
 
-    const result = lookupHuidRegistryService(huid);
+    const result = await lookupHuidRegistryService(huid);
 
     res.status(200).json({
       success: true,

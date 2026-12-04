@@ -249,7 +249,7 @@ export async function listSessionsHandler(
 ): Promise<void> {
   try {
     const claims = getRequestClaims(req);
-    const sessions = getActiveUserSessions(claims.userId);
+    const sessions = await getActiveUserSessions(claims.userId);
 
     res.status(200).json({
       data: sessions,
@@ -273,7 +273,7 @@ export async function revokeSessionHandler(
       throw new NotFoundError("Session", "unknown");
     }
 
-    const revoked = revokeUserSession(claims.userId, sessionId);
+    const revoked = await revokeUserSession(claims.userId, sessionId);
     if (!revoked) {
       throw new NotFoundError("Session", sessionId);
     }
@@ -298,7 +298,7 @@ export async function revokeOtherSessionsHandler(
   try {
     const claims = getRequestClaims(req);
 
-    const revokedCount = revokeOtherUserSessions(
+    const revokedCount = await revokeOtherUserSessions(
       claims.userId,
       `sess_${claims.userId}_current`,
     );
@@ -348,7 +348,7 @@ export async function listIamAuditEventsHandler(
     const stationId = req.query.stationId as string | undefined;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
 
-    const events = getIamAuditEvents({ category, severity, stationId, limit });
+    const events = await getIamAuditEvents({ category, severity, stationId, limit });
 
     res.status(200).json({
       data: events,
@@ -376,7 +376,7 @@ export async function recordIamAuditEventHandler(
       req.ip ||
       "192.168.1.102 (Showroom LAN)";
 
-    const event = recordIamAuditEvent({
+    const event = await recordIamAuditEvent({
       ...validated,
       ipAddress: validated.ipAddress || clientIp,
       actorUserId,
@@ -400,7 +400,7 @@ export async function listPasskeysHandler(
   try {
     const claims = getRequestClaims(req);
 
-    const passkeys = getUserPasskeys(claims.userId);
+    const passkeys = await getUserPasskeys(claims.userId);
 
     res.status(200).json({
       data: passkeys,
@@ -420,7 +420,7 @@ export async function registerPasskeyHandler(
     const claims = getRequestClaims(req);
 
     const validated = registerPasskeySchema.parse(req.body);
-    const passkey = registerUserPasskey(claims.userId, validated);
+    const passkey = await registerUserPasskey(claims.userId, validated);
 
     res.status(201).json({
       data: passkey,
@@ -445,7 +445,7 @@ export async function revokePasskeyHandler(
       throw new NotFoundError("Passkey", "unknown");
     }
 
-    const revoked = revokeUserPasskey(claims.userId, passkeyId);
+    const revoked = await revokeUserPasskey(claims.userId, passkeyId);
     if (!revoked) {
       throw new NotFoundError("Passkey", passkeyId);
     }
@@ -476,7 +476,7 @@ export async function getNetworkPerimeterHandler(
       req.ip ||
       "192.168.1.102";
 
-    const profile = getWorkstationNetworkProfile(userId, clientIp);
+    const profile = await getWorkstationNetworkProfile(userId, clientIp);
 
     res.status(200).json({
       data: profile,
@@ -496,7 +496,7 @@ export async function simulateNetworkIpHandler(
     const claims = getRequestClaims(req);
 
     const validated = simulateNetworkIpSchema.parse(req.body);
-    const profile = simulateWorkstationNetworkIp(claims.userId, validated);
+    const profile = await simulateWorkstationNetworkIp(claims.userId, validated);
 
     res.status(200).json({
       data: profile,
@@ -517,7 +517,7 @@ export async function verifyStepUpHandler(
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
 
     const validated = stepUpVerificationSchema.parse(req.body);
-    const result = verifyStepUpService(userId, validated);
+    const result = await verifyStepUpService(userId, validated);
 
     res.status(200).json({
       data: result,
@@ -538,7 +538,7 @@ export async function activateBreakGlassHandler(
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
 
     const validated = breakGlassActivationSchema.parse(req.body);
-    const session = activateBreakGlassService(userId, validated);
+    const session = await activateBreakGlassService(userId, validated);
 
     res.status(200).json({
       data: session,
@@ -558,7 +558,7 @@ export async function getBreakGlassStatusHandler(
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
 
-    const status = getBreakGlassStatusService(userId);
+    const status = await getBreakGlassStatusService(userId);
 
     res.status(200).json({
       data: status,
@@ -578,7 +578,7 @@ export async function revokeBreakGlassHandler(
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
 
-    const revoked = revokeBreakGlassService(userId);
+    const revoked = await revokeBreakGlassService(userId);
 
     res.status(200).json({
       data: { revoked },
@@ -597,9 +597,9 @@ export async function listDevicesHandler(
   try {
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
-    const orgId = claims?.orgId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId = claims?.orgId ?? "0192e300-0000-7000-8000-000000000001";
 
-    const devices = getOrganizationDevices(orgId, userId);
+    const devices = await getOrganizationDevices(orgId, userId);
 
     res.status(200).json({
       data: devices,
@@ -618,11 +618,11 @@ export async function registerDeviceHandler(
   try {
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
-    const orgId = claims?.orgId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId = claims?.orgId ?? "0192e300-0000-7000-8000-000000000001";
     const userName = (claims as any)?.name ?? "Rachel R.";
 
     const validated = registerWorkstationDeviceSchema.parse(req.body);
-    const device = registerOrganizationDevice(orgId, userId, validated, userName);
+    const device = await registerOrganizationDevice(orgId, userId, validated, userName);
 
     res.status(201).json({
       data: device,
@@ -641,7 +641,7 @@ export async function revokeDeviceHandler(
   try {
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
-    const orgId = claims?.orgId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId = claims?.orgId ?? "0192e300-0000-7000-8000-000000000001";
     const userName = (claims as any)?.name ?? "Rachel R.";
 
     const rawId = req.params.id;
@@ -650,7 +650,7 @@ export async function revokeDeviceHandler(
       throw new NotFoundError("Device", "undefined");
     }
 
-    const revoked = revokeOrganizationDevice(orgId, userId, deviceId, userName);
+    const revoked = await revokeOrganizationDevice(orgId, userId, deviceId, userName);
     if (!revoked) {
       throw new NotFoundError("Device", deviceId);
     }
@@ -672,7 +672,7 @@ export async function updateDeviceTierHandler(
   try {
     const claims = req.user;
     const userId = claims?.userId ?? "0192e300-0002-7000-8000-000000000001";
-    const orgId = claims?.orgId ?? "0192e300-0001-7000-8000-000000000001";
+    const orgId = claims?.orgId ?? "0192e300-0000-7000-8000-000000000001";
     const userName = (claims as any)?.name ?? "Rachel R.";
 
     const rawId = req.params.id;
@@ -682,7 +682,7 @@ export async function updateDeviceTierHandler(
     }
 
     const validated = updateDeviceTrustTierSchema.parse(req.body);
-    const updated = updateOrganizationDeviceTier(orgId, userId, deviceId, validated, userName);
+    const updated = await updateOrganizationDeviceTier(orgId, userId, deviceId, validated, userName);
 
     res.status(200).json({
       data: updated,
