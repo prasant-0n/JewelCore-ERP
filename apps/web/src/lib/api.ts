@@ -73,6 +73,13 @@ class ApiClient {
   private lastConnectivityDetail: string | undefined;
 
   public getApiBaseUrl(): string {
+    if (
+      typeof window !== "undefined" &&
+      (window as { __JEWELCORE_API_URL__?: string }).__JEWELCORE_API_URL__
+    ) {
+      return (window as { __JEWELCORE_API_URL__?: string })
+        .__JEWELCORE_API_URL__!;
+    }
     return API_BASE_URL;
   }
 
@@ -101,7 +108,7 @@ class ApiClient {
           detail: {
             status,
             detail,
-            apiBaseUrl: API_BASE_URL,
+            apiBaseUrl: this.getApiBaseUrl(),
             timestamp: Date.now(),
           },
         }),
@@ -198,7 +205,7 @@ class ApiClient {
           return null;
         }
 
-        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        const res = await fetch(`${this.getApiBaseUrl()}/auth/refresh`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -269,9 +276,10 @@ class ApiClient {
     options: RequestInit = {},
     isRetry = false,
   ): Promise<T> {
+    const apiBaseUrl = this.getApiBaseUrl();
     const url = endpoint.startsWith("http")
       ? endpoint
-      : `${API_BASE_URL}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
+      : `${apiBaseUrl}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -294,7 +302,7 @@ class ApiClient {
     } catch (err) {
       this.emitConnectivity(
         "offline",
-        `Unable to reach JewelCore API (${API_BASE_URL})`,
+        `Unable to reach JewelCore API (${apiBaseUrl})`,
       );
       throw err;
     }
@@ -409,9 +417,10 @@ class ApiClient {
     fallbackFilename: string,
     options: RequestInit = {},
   ): Promise<void> {
+    const apiBaseUrl = this.getApiBaseUrl();
     const url = endpoint.startsWith("http")
       ? endpoint
-      : `${API_BASE_URL}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
+      : `${apiBaseUrl}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
 
     const headers: Record<string, string> = {
       "x-store-id": this.getStoreId(),
@@ -432,7 +441,7 @@ class ApiClient {
     } catch (err) {
       this.emitConnectivity(
         "offline",
-        `Unable to reach JewelCore API (${API_BASE_URL})`,
+        `Unable to reach JewelCore API (${apiBaseUrl})`,
       );
       throw err;
     }

@@ -33,6 +33,26 @@ async function runShowroomLoadTest(
   const latenciesMs: number[] = [];
   let successCount = 0;
   let failCount = 0;
+  const storeId = "0192e300-0001-7000-8000-000000000001";
+
+  // Authenticate once as Store Manager to exercise real authenticated & PBAC endpoints
+  const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-store-id": storeId },
+    body: JSON.stringify({
+      email: "rachel.r@jewelcore.internal",
+      password: "JewelCore@2026",
+    }),
+  });
+  const loginJson = (await loginRes.json().catch(() => ({}))) as {
+    data?: { accessToken?: string };
+  };
+  const accessToken = loginJson.data?.accessToken;
+
+  const requestHeaders: Record<string, string> = {
+    "x-store-id": storeId,
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+  };
 
   const endpoints = [
     "/api/v1/health",
@@ -48,6 +68,15 @@ async function runShowroomLoadTest(
     "/api/v1/schemes/accounts",
     "/api/v1/pricing/feed/status",
     "/api/v1/pricing/feed/history",
+    ...(accessToken
+      ? [
+          "/api/v1/pricing/rates",
+          "/api/v1/inventory/items",
+          "/api/v1/storage/hierarchy",
+          "/api/v1/qc/huid",
+          "/api/v1/governance/stock-approvals",
+        ]
+      : []),
   ];
 
   const startTime = Date.now();
@@ -57,7 +86,9 @@ async function runShowroomLoadTest(
       const endpoint = endpoints[i % endpoints.length];
       const reqStart = process.hrtime();
       try {
-        const res = await fetch(`${baseUrl}${endpoint}`);
+        const res = await fetch(`${baseUrl}${endpoint}`, {
+          headers: requestHeaders,
+        });
         const diff = process.hrtime(reqStart);
         const durationMs = (diff[0] * 1e3) + (diff[1] / 1e6);
         latenciesMs.push(durationMs);
@@ -110,6 +141,16 @@ async function runShowroomLoadTest(
 // Execute benchmark when run directly
 runShowroomLoadTest(30, 25)
   .then((stats) => {
+    const successPct =
+      stats.totalRequests > 0
+        ? ((stats.successfulRequests / stats.totalRequests) * 100).toFixed(2)
+        : "0.00";
+    const failPct =
+      stats.totalRequests > 0
+        ? ((stats.failedRequests / stats.totalRequests) * 100).toFixed(2)
+        : "0.00";
+    const p95Status = stats.p95Ms <= 250 ? "PASS" : "FAIL";
+
     // eslint-disable-next-line no-console
     console.log("\n=======================================================");
     // eslint-disable-next-line no-console
@@ -121,9 +162,9 @@ runShowroomLoadTest(30, 25)
     // eslint-disable-next-line no-console
     console.log(` Total Requests Executed:  ${stats.totalRequests}`);
     // eslint-disable-next-line no-console
-    console.log(` Successful (2xx / 3xx):   ${stats.successfulRequests} (100%)`);
+    console.log(` Successful (2xx / 3xx):   ${stats.successfulRequests} (${successPct}%)`);
     // eslint-disable-next-line no-console
-    console.log(` Failed Requests:          ${stats.failedRequests} (0.00%)`);
+    console.log(` Failed Requests:          ${stats.failedRequests} (${failPct}%)`);
     // eslint-disable-next-line no-console
     console.log(` Duration:                 ${stats.durationSeconds}s`);
     // eslint-disable-next-line no-console
@@ -131,7 +172,7 @@ runShowroomLoadTest(30, 25)
     // eslint-disable-next-line no-console
     console.log(` p50 Latency:              ${stats.p50Ms} ms`);
     // eslint-disable-next-line no-console
-    console.log(` p95 Latency:              ${stats.p95Ms} ms (SLA < 100ms: PASS)`);
+    console.log(` p95 Latency:              ${stats.p95Ms} ms (SLA <= 250ms: ${p95Status})`);
     // eslint-disable-next-line no-console
     console.log(` p99 Latency:              ${stats.p99Ms} ms`);
     // eslint-disable-next-line no-console

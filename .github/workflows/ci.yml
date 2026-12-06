@@ -44,7 +44,7 @@ jobs:
         run: pnpm run typecheck
 
   backend-integration:
-    name: 🧪 Vitest Integration & Statutory Engines (888 Tests)
+    name: 🧪 Vitest Integration & Statutory Engines (910 Tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -115,8 +115,11 @@ jobs:
       - name: Execute Vitest Integration Suite
         run: pnpm test
 
+      - name: Execute Showroom Concurrency Load Benchmark
+        run: pnpm run test:load
+
   e2e-workstation-verification:
-    name: 🎭 Playwright E2E Workstation Matrix (154 Tests)
+    name: 🎭 Playwright E2E Workstation Matrix (Standalone + Live Strict Stack)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.actor != 'dependabot[bot]'
@@ -190,6 +193,9 @@ jobs:
 
       - name: Execute Complete Playwright E2E Browser Suite
         run: pnpm run test:e2e
+
+      - name: Execute Live Full-Stack Strict E2E Suite (API + Web + Postgres)
+        run: pnpm run test:e2e:fullstack
 
       - name: Upload E2E Test Report Artifact (on failure)
         uses: actions/upload-artifact@v7
