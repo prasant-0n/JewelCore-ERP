@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { getSecureRandomInt } from "@/lib/cryptoRandom";
 import { AppShell } from "../../components/common/AppShell";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   Coins,
   Crown,
@@ -298,6 +298,11 @@ export default function SavingsSchemePage() {
           api.get<{ success: boolean; data: SavingsScheme[] }>("/schemes"),
           api.get<{ success: boolean; data: CustomerSchemeAccount[] }>("/schemes/accounts"),
         ]);
+        if (isStrictApiMode()) {
+          setSchemes(Array.isArray(schemesRes?.data) ? schemesRes.data : []);
+          setAccounts(Array.isArray(accountsRes?.data) ? accountsRes.data : []);
+          return;
+        }
         if (schemesRes?.data && Array.isArray(schemesRes.data) && schemesRes.data.length > 0) {
           const apiCodes = new Set(schemesRes.data.map((s) => s.code));
           const missingDefaults = DEFAULT_SCHEMES.filter((s) => !apiCodes.has(s.code));
@@ -310,7 +315,15 @@ export default function SavingsSchemePage() {
           );
           setAccounts([...accountsRes.data, ...missingDefaults]);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setSchemes([]);
+          setAccounts([]);
+          toast.error("Failed to Load Gold Savings Schemes", {
+            description: getApiErrorMessage(err, "Schemes API unavailable"),
+          });
+          return;
+        }
         // offline fallback
       }
     }
@@ -374,7 +387,13 @@ export default function SavingsSchemePage() {
         paymentMethod: payMethod,
         spotRatePerGram: liveSpotRatePerGram,
       });
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Record Installment", {
+          description: getApiErrorMessage(err, "Installment API request failed"),
+        });
+        return;
+      }
       // offline fallback
     }
 
@@ -404,7 +423,13 @@ export default function SavingsSchemePage() {
 
     try {
       await api.post(`/schemes/accounts/${selectedAccount.id}/redeem`, {});
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Redeem Scheme Account", {
+          description: getApiErrorMessage(err, "Redemption API request failed"),
+        });
+        return;
+      }
       // offline fallback
     }
 
@@ -467,7 +492,13 @@ export default function SavingsSchemePage() {
         newAcc.id = res.data.id;
         newAcc.accountNumber = res.data.accountNumber;
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Enroll Patron", {
+          description: getApiErrorMessage(err, "Enrollment API request failed"),
+        });
+        return;
+      }
       // offline fallback
     }
 

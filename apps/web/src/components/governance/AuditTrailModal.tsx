@@ -24,7 +24,7 @@ import {
   Lock,
   Download,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 
 export interface AuditEventEntry {
   id: string;
@@ -127,9 +127,16 @@ export function AuditTrailModal({ isOpen, onClose }: AuditTrailModalProps) {
       if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
         setEvents(res.data);
       } else {
-        setEvents(FALLBACK_AUDIT_EVENTS);
+        setEvents(isStrictApiMode() ? [] : FALLBACK_AUDIT_EVENTS);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setEvents([]);
+        toast.error("Failed to Load Merkle Audit Log", {
+          description: getApiErrorMessage(err, "Governance audit API unavailable"),
+        });
+        return;
+      }
       // Retain fallback events if offline/permission scoped
       setEvents(FALLBACK_AUDIT_EVENTS);
     } finally {

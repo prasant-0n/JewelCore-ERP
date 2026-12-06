@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { AppShell } from "../../components/common/AppShell";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   Crown,
   ShieldCheck,
@@ -255,6 +255,8 @@ export default function VipPortalPage() {
 
         if (portfolioRes?.data) {
           setPortfolio(portfolioRes.data);
+        } else if (isStrictApiMode()) {
+          setPortfolio(null);
         } else {
           setPortfolio({
             ...DEFAULT_PORTFOLIO,
@@ -270,10 +272,18 @@ export default function VipPortalPage() {
 
         if (appointmentsRes?.data && Array.isArray(appointmentsRes.data)) {
           setAppointments(appointmentsRes.data);
-        } else {
+        } else if (!isStrictApiMode()) {
           setAppointments(DEFAULT_APPOINTMENTS);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setPortfolio(null);
+          setAppointments([]);
+          toast.error("Failed to Load VIP Patron Vault Portfolio", {
+            description: getApiErrorMessage(err, "VIP Portal API unavailable"),
+          });
+          return;
+        }
         setPortfolio({
           ...DEFAULT_PORTFOLIO,
           customer: {
@@ -329,7 +339,10 @@ export default function VipPortalPage() {
           },
         );
         newApt = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         newApt = {
           id: `apt-${Date.now()}`,
           customerId: selectedVip.id,

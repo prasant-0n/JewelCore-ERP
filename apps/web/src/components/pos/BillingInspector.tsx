@@ -28,7 +28,12 @@ import { MetrologyGauge } from "@/components/workstation/MetrologyGauge";
 import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
 import { toast } from "sonner";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 
 const SEEDED_ITEM_MAP: Record<string, string> = {
   "JC-SOL-2026-081": "0192e300-0060-7000-8000-000000000001",
@@ -226,6 +231,15 @@ export function BillingInspector({
       });
       onAuthorizePayment?.();
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        toast.error("Checkout & Custody Release Failed", {
+          description: getApiErrorMessage(
+            err,
+            "Sales invoicing API request failed. No invoice or receipt issued.",
+          ),
+        });
+        return;
+      }
       console.warn(
         "[BillingInspector] Live API pipeline unavailable or error, falling back to local simulation:",
         err,

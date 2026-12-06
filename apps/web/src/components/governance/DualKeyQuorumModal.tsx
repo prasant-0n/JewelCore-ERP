@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, isStrictApiMode } from "@/lib/api";
 import { toast } from "sonner";
 import {
   ShieldCheck,
@@ -156,7 +156,8 @@ export function DualKeyQuorumModal({
           role: checkerRole,
           timestamp: new Date().toISOString(),
         });
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Mock fallback if telemetry backend offline
       }
 
@@ -176,7 +177,8 @@ export function DualKeyQuorumModal({
             auditNote,
           },
         });
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Mock fallback if audit backend offline
       }
 

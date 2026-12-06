@@ -30,7 +30,7 @@ import { HuidStatus, type HuidRecord } from "@jewelcore/shared";
 import { BisCertificateModal } from "./BisCertificateModal";
 import { HuidRegistrationModal } from "./HuidRegistrationModal";
 import { FALLBACK_HUID_RECORDS } from "./BisHuidRegistryModal";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 
 interface AssayInspectorProps {
   item: QcItemData | null;
@@ -55,11 +55,20 @@ export function AssayInspector({
     let mounted = true;
     api.get<{ data: HuidRecord[] }>("/qc/huid")
       .then((res) => {
-        if (mounted && res.data && Array.isArray(res.data) && res.data.length > 0) {
+        if (!mounted) return;
+        if (isStrictApiMode()) {
+          setHuidRecords(Array.isArray(res.data) ? res.data : []);
+          return;
+        }
+        if (res.data && Array.isArray(res.data) && res.data.length > 0) {
           setHuidRecords(res.data);
         }
       })
       .catch(() => {
+        if (mounted && isStrictApiMode()) {
+          setHuidRecords([]);
+          return;
+        }
         // offline fallback
       });
     return () => {

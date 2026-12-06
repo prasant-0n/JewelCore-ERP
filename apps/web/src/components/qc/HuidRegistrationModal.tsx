@@ -21,7 +21,7 @@ import {
   Microscope,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 import {
   GoldPurityGrade,
   HuidStatus,
@@ -121,7 +121,8 @@ export function HuidRegistrationModal({
           payload,
         );
         newRecord = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Fallback offline calculation
         const finenessMap: Record<GoldPurityGrade, string> = {
           [GoldPurityGrade.KARAT_24_999]: "999.9 Fine Investment Gold",

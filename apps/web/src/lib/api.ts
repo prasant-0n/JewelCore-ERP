@@ -21,12 +21,93 @@ export class ApiProblemError extends Error {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:4000/api/v1";
 
+/** Returns true when Strict API Mode is enforced (never fall back to local mocks or synthetic tokens). */
+export function isStrictApiMode(): boolean {
+  if (
+    typeof window !== "undefined" &&
+    (window as { __JEWELCORE_STRICT_API__?: boolean }).__JEWELCORE_STRICT_API__ !==
+      undefined
+  ) {
+    return Boolean(
+      (window as { __JEWELCORE_STRICT_API__?: boolean })
+        .__JEWELCORE_STRICT_API__,
+    );
+  }
+  return process.env.NEXT_PUBLIC_STRICT_API === "true";
+}
+
+export function getApiErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiProblemError) {
+    return err.problem.detail || err.problem.title || fallback;
+  }
+  if (err instanceof Error && err.message) {
+    const msg = err.message.trim();
+    if (
+      msg === "Failed to fetch" ||
+      msg === "Load failed" ||
+      msg.startsWith("NetworkError")
+    ) {
+      return fallback;
+    }
+    return msg;
+  }
+  return fallback;
+}
+
+export type ApiConnectivityStatus = "online" | "offline" | "error";
+
+export interface ApiConnectivityEventDetail {
+  status: ApiConnectivityStatus;
+  detail?: string;
+  apiBaseUrl: string;
+  timestamp: number;
+}
+
 // Default Store ID for multi-tenant showroom context (INV-11)
 export const DEFAULT_STORE_ID = "0192e300-0001-7000-8000-000000000001";
 
 class ApiClient {
   private activeStoreId: string = DEFAULT_STORE_ID;
   private token: string | null = null;
+  private connectivityStatus: ApiConnectivityStatus = "online";
+  private lastConnectivityDetail: string | undefined;
+
+  public getApiBaseUrl(): string {
+    return API_BASE_URL;
+  }
+
+  public getConnectivity(): {
+    status: ApiConnectivityStatus;
+    detail?: string;
+  } {
+    return {
+      status: this.connectivityStatus,
+      detail: this.lastConnectivityDetail,
+    };
+  }
+
+  public emitConnectivity(
+    status: ApiConnectivityStatus,
+    detail?: string,
+  ): void {
+    const changed =
+      this.connectivityStatus !== status ||
+      this.lastConnectivityDetail !== detail;
+    this.connectivityStatus = status;
+    this.lastConnectivityDetail = detail;
+    if (changed && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent<ApiConnectivityEventDetail>("jewelcore:api-connectivity", {
+          detail: {
+            status,
+            detail,
+            apiBaseUrl: API_BASE_URL,
+            timestamp: Date.now(),
+          },
+        }),
+      );
+    }
+  }
 
   public setStoreId(storeId: string) {
     this.activeStoreId = storeId;
@@ -97,7 +178,13 @@ class ApiClient {
     this.refreshPromise = (async () => {
       try {
         if (!refreshToken) {
-          // If we had a mock/client token without backend refresh token:
+          if (isStrictApiMode()) {
+            if (existingToken) {
+              this.handleSessionExpired();
+            }
+            return null;
+          }
+          // Standalone demo mode: renew client token without backend refresh token
           if (existingToken && typeof window !== "undefined") {
             const renewed = "mock-jwt-refreshed-session-" + Date.now();
             this.setToken(renewed);
@@ -122,8 +209,7 @@ class ApiClient {
         });
 
         if (!res.ok) {
-          // If offline or mock token active:
-          if (existingToken && typeof window !== "undefined") {
+          if (!isStrictApiMode() && existingToken && typeof window !== "undefined") {
             const renewed = "mock-jwt-refreshed-session-" + Date.now();
             this.setToken(renewed);
             window.dispatchEvent(
@@ -198,11 +284,29 @@ class ApiClient {
       headers["Authorization"] = `Bearer ${token}`;
     }
 
-    const response = await fetch(url, {
-      ...options,
-      headers,
-      credentials: "include",
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        ...options,
+        headers,
+        credentials: "include",
+      });
+    } catch (err) {
+      this.emitConnectivity(
+        "offline",
+        `Unable to reach JewelCore API (${API_BASE_URL})`,
+      );
+      throw err;
+    }
+
+    if (response.status >= 502 && response.status <= 504) {
+      this.emitConnectivity(
+        "error",
+        `Upstream API unavailable (HTTP ${response.status})`,
+      );
+    } else {
+      this.emitConnectivity("online");
+    }
 
     // Intercept 401 Unauthorized for automatic silent token renewal
     if (
@@ -319,14 +423,31 @@ class ApiClient {
       headers["Authorization"] = `Bearer ${token}`;
     }
 
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        ...options,
+        headers,
+      });
+    } catch (err) {
+      this.emitConnectivity(
+        "offline",
+        `Unable to reach JewelCore API (${API_BASE_URL})`,
+      );
+      throw err;
+    }
 
     if (!response.ok) {
+      if (response.status >= 502 && response.status <= 504) {
+        this.emitConnectivity(
+          "error",
+          `Upstream API unavailable (HTTP ${response.status})`,
+        );
+      }
       throw new Error(`Failed to download file: HTTP ${response.status}`);
     }
+
+    this.emitConnectivity("online");
 
     const blob = await response.blob();
     const downloadUrl = URL.createObjectURL(blob);

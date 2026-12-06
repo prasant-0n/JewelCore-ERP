@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ShieldAlert,
 } from "lucide-react";
+import { TactileCard } from "@/components/luxury/TactileCard";
 
 export interface QcItemData {
   id: string;
@@ -51,19 +52,11 @@ export function QcItemCard({
   } = item;
 
   return (
-    <div
+    <TactileCard
+      isSelected={isSelected}
       onClick={() => onSelect?.(item)}
-      className={`relative rounded-xl p-3.5 cursor-pointer transition-colors duration-150 select-none flex flex-col justify-between ${
-        isSelected
-          ? "bg-surface-elevated ring-1 ring-gold border border-gold"
-          : "bg-surface-card border border-surface-border hover:border-gold/50 hover:bg-surface-elevated/60"
-      }`}
+      className="p-3.5 group flex flex-col justify-between"
     >
-      {isSelected && (
-        <div className="absolute -top-2 -right-2 bg-gold text-obsidian text-[8px] font-mono font-semibold px-1.5 py-0.5 rounded shadow-xs">
-          Selected
-        </div>
-      )}
 
       {/* Top Header: Code & Tolerance Pill */}
       <div className="flex items-start justify-between gap-1">
@@ -140,6 +133,6 @@ export function QcItemCard({
           />
         </div>
       </div>
-    </div>
+    </TactileCard>
   );
 }

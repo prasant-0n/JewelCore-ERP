@@ -17,7 +17,12 @@ import {
   generateZplBatch,
   JewelleryTagData,
 } from "../../lib/printing/zplBarcodeTagGenerator";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 
 interface BatchItemSelection {
   inventoryItemId: string;
@@ -185,7 +190,14 @@ export function BatchTagModal({
       setIsExecuting(false);
       onClose();
       onJobDispatched?.(jobId || "batch-job-local", selectedItems.length);
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setIsExecuting(false);
+        toast.error("Failed to Dispatch RFID Batch Job", {
+          description: getApiErrorMessage(err, "RFID spooler API request failed"),
+        });
+        return;
+      }
       // Graceful offline fallback
       setTimeout(() => {
         setIsExecuting(false);

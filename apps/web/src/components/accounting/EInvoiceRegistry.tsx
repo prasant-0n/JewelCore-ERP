@@ -22,7 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   EInvoiceStatus,
   EWayBillStatus,
@@ -229,10 +229,21 @@ export function EInvoiceRegistry() {
     setIsLoading(true);
     try {
       const res = await api.get<{ data: EInvoiceItem[] }>("/accounting/einvoice");
+      if (isStrictApiMode()) {
+        setInvoices(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         setInvoices(res.data);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setInvoices([]);
+        toast.error("Failed to Load NIC E-Invoice Registry", {
+          description: getApiErrorMessage(err, "E-Invoice API unavailable"),
+        });
+        return;
+      }
       // Use fallback
     } finally {
       setIsLoading(false);
@@ -253,7 +264,10 @@ export function EInvoiceRegistry() {
           { invoiceId },
         );
         updated = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Fallback local calculation
         const target = invoices.find((i) => i.id === invoiceId);
         if (!target) throw new Error("Invoice not found");

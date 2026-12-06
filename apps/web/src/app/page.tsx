@@ -48,7 +48,7 @@ import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
 import { StatusBadge } from "@/components/workstation/StatusBadge";
 import { toast } from "sonner";
-import { api } from "../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../lib/api";
 import { useStoreContext } from "../hooks/useStoreContext";
 
 interface InventoryRow {
@@ -260,14 +260,25 @@ export default function HomePage() {
           lastUpdated: "Just now",
         }));
 
-        // Merge with defaults to ensure all 6 display slots exist
-        const merged = [...liveItems];
-        for (const def of DEFAULT_INVENTORY) {
-          if (!merged.some((m) => m.serialNumber === def.serialNumber)) {
-            merged.push(def);
+        // Merge with defaults to ensure all 6 display slots exist unless in Strict API mode
+        if (isStrictApiMode()) {
+          setInventory(liveItems);
+        } else {
+          const merged = [...liveItems];
+          for (const def of DEFAULT_INVENTORY) {
+            if (!merged.some((m) => m.serialNumber === def.serialNumber)) {
+              merged.push(def);
+            }
           }
+          setInventory(merged);
         }
-        setInventory(merged);
+      } else if (isStrictApiMode()) {
+        setInventory([]);
+        if (itemsRes.status === "rejected") {
+          toast.error("Failed to Load Live Dashboard Inventory", {
+            description: getApiErrorMessage(itemsRes.reason, "Inventory API unavailable"),
+          });
+        }
       }
 
       // Process live bullion rates

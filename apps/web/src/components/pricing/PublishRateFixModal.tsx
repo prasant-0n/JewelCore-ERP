@@ -23,7 +23,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 import { StepUpVerificationModal } from "../auth/StepUpVerificationModal";
 import { toast } from "sonner";
 
@@ -156,6 +161,12 @@ export function PublishRateFixModal({
 
       onClose();
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Publish Bullion Spot Fixing", {
+          description: getApiErrorMessage(err, "Pricing rate fix API rejected"),
+        });
+        return;
+      }
       console.warn(
         "[PublishRateFixModal] Live publish failed, using client simulation:",
         err,

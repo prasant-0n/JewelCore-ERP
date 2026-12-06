@@ -23,7 +23,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 import {
   KarigarLossStatus,
   type KarigarSettlementRecord,
@@ -137,7 +137,8 @@ export function KarigarSettlementModal({
           payload,
         );
         settlement = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Fallback offline calculation
         const lossStatus =
           settlementType === "SUPERVISOR_WAIVER"

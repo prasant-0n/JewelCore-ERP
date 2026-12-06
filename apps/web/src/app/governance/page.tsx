@@ -15,7 +15,12 @@ import { GovernanceInspector } from "../../components/governance/GovernanceInspe
 import { EmergencyOverrideModal } from "../../components/governance/EmergencyOverrideModal";
 import { AuditTrailModal } from "../../components/governance/AuditTrailModal";
 import { DualKeyQuorumModal } from "../../components/governance/DualKeyQuorumModal";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 import {
   WorkstationKpiGrid,
   KpiItem,
@@ -221,6 +226,13 @@ export default function GovernanceApprovalPage() {
           "Batch Dual-Sign SmartCard Quorum Authorized by Executive Compliance Board.",
       });
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        setIsDualSigningAll(false);
+        toast.error("Batch Dual-Key Authorization Failed", {
+          description: getApiErrorMessage(err, "Governance approval API rejected"),
+        });
+        return;
+      }
       console.warn("[GovernancePage] Batch approval notice:", err?.message || err);
     }
 
@@ -236,6 +248,13 @@ export default function GovernanceApprovalPage() {
         },
       });
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        setIsDualSigningAll(false);
+        toast.error("Batch Audit Recording Failed", {
+          description: getApiErrorMessage(err, "Governance audit API unavailable"),
+        });
+        return;
+      }
       console.warn("[GovernancePage] Audit event notice:", err?.message || err);
     }
 

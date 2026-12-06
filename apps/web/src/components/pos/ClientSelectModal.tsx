@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { toast } from "sonner";
 
 export interface ClientProfileData {
@@ -110,13 +110,26 @@ export function ClientSelectModal({
               relationshipManager: "N. Mehta",
             };
           });
+          if (isStrictApiMode()) {
+            setClients(mapped);
+            return;
+          }
           const apiNames = new Set(mapped.map((m) => m.name.toLowerCase()));
           const missingDefaults = SAMPLE_CLIENTS.filter(
             (s) => !apiNames.has(s.name.toLowerCase()),
           );
           setClients([...mapped, ...missingDefaults]);
+        } else if (isStrictApiMode()) {
+          setClients([]);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setClients([]);
+          toast.error("Failed to Load Client Directory", {
+            description: getApiErrorMessage(err, "Customers API unavailable"),
+          });
+          return;
+        }
         // Keep SAMPLE_CLIENTS fallback
       }
     }

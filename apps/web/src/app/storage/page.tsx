@@ -4,7 +4,8 @@ import React, { useState, useEffect } from "react";
 import type { VaultHierarchyWithOccupancy } from "@jewelcore/shared";
 import { AppShell } from "../../components/common/AppShell";
 import { StorageDirectoryView } from "../../components/storage/StorageDirectoryView";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
+import { toast } from "sonner";
 
 // Complete 3-Tier Storage Hierarchy replicating approved Stitch visual design
 const SAMPLE_STORAGE_HIERARCHY: VaultHierarchyWithOccupancy[] = [
@@ -324,8 +325,17 @@ export default function StoragePage() {
         );
         if (Array.isArray(body.data) && body.data.length > 0) {
           setVaults(body.data);
+        } else if (isStrictApiMode()) {
+          setVaults([]);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setVaults([]);
+          toast.error("Failed to Load Vault Storage Hierarchy", {
+            description: getApiErrorMessage(err, "Storage API unavailable"),
+          });
+          return;
+        }
         // Fallback to rich mock data replicating Stitch visual design
       }
     }

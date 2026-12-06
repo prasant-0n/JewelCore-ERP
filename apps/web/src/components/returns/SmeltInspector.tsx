@@ -27,7 +27,7 @@ import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
 import { StatusBadge } from "@/components/workstation/StatusBadge";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 
 interface SmeltInspectorProps {
   item: ScrapPieceData | null;
@@ -100,6 +100,10 @@ export function SmeltInspector({
         toast.success("Buyback Payout Settled in Ledger", {
           description: `Order ${item.itemCode} settled via ${tenderMethod}. Amount: ₹${netPayable.toLocaleString("en-IN")}.`,
         });
+      } else if (isStrictApiMode()) {
+        throw new Error(
+          "Missing backend buybackOrderId for strict ledger settlement.",
+        );
       } else {
         await new Promise((r) => setTimeout(r, 600));
         toast.success("Buyback Payout Disbursed", {
@@ -108,6 +112,12 @@ export function SmeltInspector({
       }
       onAuthorizePayout?.(item);
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        toast.error("Buyback Settlement Failed", {
+          description: getApiErrorMessage(err, "Buyback settlement API failed"),
+        });
+        return;
+      }
       console.warn(
         "[SmeltInspector] Live settlement fallback to simulation:",
         err,

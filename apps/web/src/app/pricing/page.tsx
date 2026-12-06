@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { toast } from "sonner";
 
 const INITIAL_PRICING_GROUPS: PricingTierGroupData[] = [
@@ -252,7 +252,14 @@ export default function PricingMasterPage() {
             );
           }
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setPricingGroups([]);
+          toast.error("Failed to Load Live Commodity & Alloy Rates", {
+            description: getApiErrorMessage(err, "Pricing API unavailable"),
+          });
+          return;
+        }
         // Fallback to INITIAL_PRICING_GROUPS
       }
     }

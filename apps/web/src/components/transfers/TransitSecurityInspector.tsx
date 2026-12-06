@@ -11,7 +11,7 @@ import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
 import { StatusBadge } from "@/components/workstation/StatusBadge";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { DeSealReceivingModal } from "./DeSealReceivingModal";
 
 interface TransitSecurityInspectorProps {
@@ -82,6 +82,10 @@ export function TransitSecurityInspector({
         toast.success("De-Seal Verified & Handover Accepted in Ledger", {
           description: `Dual biometric signature verified for ${itemCode}. Tamper seal ${electronicSealId} decommissioned in database.`,
         });
+      } else if (isStrictApiMode()) {
+        throw new Error(
+          "Missing backend transfer manifest identifier for cryptographic de-seal.",
+        );
       } else {
         await new Promise((res) => setTimeout(res, 600));
         toast.success("De-Seal Verified & Handover Accepted", {
@@ -90,6 +94,15 @@ export function TransitSecurityInspector({
       }
       onAcknowledgeDeSeal?.(item);
     } catch (err: any) {
+      if (isStrictApiMode()) {
+        toast.error("Armored De-Seal Authorization Failed", {
+          description: getApiErrorMessage(
+            err,
+            "Transfers API rejected consignment de-seal verification.",
+          ),
+        });
+        return;
+      }
       console.warn("[TransitSecurityInspector] De-seal fallback:", err);
       toast.success("De-Seal Verified & Handover Accepted", {
         description: `Dual biometric signature verified for ${itemCode}. Tamper seal ${electronicSealId} safely decommissioned.`,

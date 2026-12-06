@@ -28,7 +28,7 @@ import {
   Trash2,
   HardDrive,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import {
   type WorkstationDevice,
@@ -112,6 +112,10 @@ export function DeviceBindingModal({ isOpen, onClose }: DeviceBindingModalProps)
     setIsLoading(true);
     try {
       const res = await api.get<{ data: WorkstationDevice[] }>("/auth/devices");
+      if (isStrictApiMode()) {
+        setDevices(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         const liveCodes = new Set(res.data.map((d) => d.stationCode));
         const missingFallbacks = FALLBACK_DEVICES.filter(
@@ -121,7 +125,14 @@ export function DeviceBindingModal({ isOpen, onClose }: DeviceBindingModalProps)
       } else {
         setDevices(FALLBACK_DEVICES);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setDevices([]);
+        toast.error("Failed to Load Hardware Terminals", {
+          description: getApiErrorMessage(err, "Devices API unavailable"),
+        });
+        return;
+      }
       setDevices(FALLBACK_DEVICES);
     } finally {
       setIsLoading(false);
@@ -182,7 +193,10 @@ export function DeviceBindingModal({ isOpen, onClose }: DeviceBindingModalProps)
         if (res.data) {
           setDevices((prev) => [res.data, ...prev]);
         }
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Fallback local update
         const localDev: WorkstationDevice = {
           id: `dev_${Date.now()}`,
@@ -226,7 +240,10 @@ export function DeviceBindingModal({ isOpen, onClose }: DeviceBindingModalProps)
     try {
       try {
         await api.delete(`/auth/devices/${deviceId}`);
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Mock offline fallback
       }
 

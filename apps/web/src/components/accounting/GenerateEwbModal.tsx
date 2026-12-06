@@ -20,7 +20,7 @@ import {
   Lock,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 import {
   TransportMode,
   EWayBillStatus,
@@ -94,7 +94,10 @@ export function GenerateEwbModal({
           payload,
         );
         updatedInvoice = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Standalone offline fallback
         const ewayBillNumber = `2410${Math.floor(10000000 + Math.random() * 90000000)}`;
         const now = new Date();

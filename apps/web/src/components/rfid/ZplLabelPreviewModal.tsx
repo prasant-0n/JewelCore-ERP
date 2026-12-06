@@ -20,7 +20,12 @@ import {
   JewelleryTagData,
 } from "../../lib/printing/zplBarcodeTagGenerator";
 import { RfidPieceData } from "./RfidTagCard";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 
 interface ZplLabelPreviewModalProps {
   isOpen: boolean;
@@ -118,7 +123,14 @@ export function ZplLabelPreviewModal({
       });
       setIsSpooling(false);
       onClose();
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setIsSpooling(false);
+        toast.error("Failed to Dispatch RFID Encoder Job", {
+          description: getApiErrorMessage(err, "Zebra spooler API request failed"),
+        });
+        return;
+      }
       // Local fallback simulation if offline
       setTimeout(() => {
         setIsSpooling(false);

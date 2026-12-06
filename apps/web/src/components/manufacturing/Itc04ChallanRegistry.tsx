@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   Itc04ChallanStatus,
   JobWorkProcessingType,
@@ -174,11 +174,23 @@ export function Itc04ChallanRegistry({
     let mounted = true;
     api.get<{ data: Itc04ChallanRecord[] }>("/manufacturing/challans")
       .then((res) => {
-        if (mounted && res.data && Array.isArray(res.data) && res.data.length > 0) {
+        if (!mounted) return;
+        if (isStrictApiMode()) {
+          setChallans(Array.isArray(res.data) ? res.data : []);
+          return;
+        }
+        if (res.data && Array.isArray(res.data) && res.data.length > 0) {
           setChallans(res.data);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (mounted && isStrictApiMode()) {
+          setChallans([]);
+          toast.error("Failed to Load ITC-04 Job-Work Challans", {
+            description: getApiErrorMessage(err, "Challans API unavailable"),
+          });
+          return;
+        }
         // offline fallback
       });
     return () => {

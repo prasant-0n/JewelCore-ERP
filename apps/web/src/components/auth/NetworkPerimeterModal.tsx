@@ -26,7 +26,7 @@ import {
   MonitorSmartphone,
   MapPin,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 
 export interface AuthorizedSubnet {
   id: string;
@@ -114,7 +114,13 @@ export function NetworkPerimeterModal({
         setProfile(res.data);
         onProfileUpdate?.(res.data);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Load Network Perimeter", {
+          description: getApiErrorMessage(err, "Network perimeter API unavailable"),
+        });
+        return;
+      }
       // Keep fallback
     } finally {
       setIsLoading(false);
@@ -140,7 +146,10 @@ export function NetworkPerimeterModal({
           },
         );
         updatedProfile = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         const isTrusted = targetIp.startsWith("192.168.1.");
         updatedProfile = {
           ...profile,

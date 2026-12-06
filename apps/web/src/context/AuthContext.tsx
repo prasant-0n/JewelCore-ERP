@@ -8,7 +8,13 @@ import React, {
   useCallback,
 } from "react";
 import { useRouter } from "next/navigation";
-import { api, DEFAULT_STORE_ID, ApiProblemError } from "@/lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  ApiProblemError,
+  isStrictApiMode,
+  getApiErrorMessage,
+} from "@/lib/api";
 import { BRANCH_STORES, type BranchStore } from "@/hooks/useStoreContext";
 import type { BreakGlassSession, BreakGlassActivationInput } from "@jewelcore/shared";
 import { toast } from "sonner";
@@ -234,6 +240,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw err;
         }
 
+        if (isStrictApiMode()) {
+          toast.error("Emergency Clearance Failed", {
+            description: getApiErrorMessage(
+              err,
+              "Unable to reach HSM break-glass authorization service.",
+            ),
+          });
+          throw err;
+        }
+
         // Standalone / offline mode resilience
         const validPassphrases = [
           "JEWELCORE-BREAK-GLASS-2026",
@@ -331,6 +347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         api.setToken(storedToken);
       } else if (
         typeof window !== "undefined" &&
+        !isStrictApiMode() &&
         (Boolean(window.navigator?.webdriver) || process.env.NEXT_PUBLIC_E2E_AUTO_LOGIN === "true")
       ) {
         // Automated Playwright E2E suite test runner: hydrate default staff for test speed
@@ -474,7 +491,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem("jewelcore_logged_out");
         localStorage.setItem("jewelcore_token", accessToken);
         localStorage.setItem("jewelcore_user", JSON.stringify(authUser));
-        api.setRefreshToken(res.data.refreshToken || "mock-jwt-refresh-token");
+        if (res.data.refreshToken) {
+          api.setRefreshToken(res.data.refreshToken);
+        } else if (!isStrictApiMode()) {
+          api.setRefreshToken("mock-jwt-refresh-token");
+        }
       }
 
       if (storeId) {
@@ -498,6 +519,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       if (err instanceof ApiProblemError) {
         throw err;
+      }
+
+      if (isStrictApiMode()) {
+        throw new ApiProblemError({
+          title: "Authentication Service Unavailable",
+          status: 503,
+          detail: getApiErrorMessage(
+            err,
+            "Cannot connect to JewelCore authentication API. Verify backend server health.",
+          ),
+        });
       }
 
       // If backend API is offline (standalone frontend mode):

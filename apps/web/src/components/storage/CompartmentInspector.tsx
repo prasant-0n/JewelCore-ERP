@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { isStrictApiMode } from "../../lib/api";
 import type { CompartmentWithOccupancy } from "@jewelcore/shared";
 import {
   ShieldCheck,
@@ -118,8 +119,16 @@ export function CompartmentInspector({
     status,
   } = compartment;
 
+  const [strictMode, setStrictMode] = useState(false);
+
+  useEffect(() => {
+    setStrictMode(isStrictApiMode());
+  }, []);
+
   const currentWeightGrams = occupiedItemCount * 18.52;
-  const items = SAMPLE_STORED_ITEMS[code] || SAMPLE_STORED_ITEMS.default;
+  const items = strictMode
+    ? []
+    : SAMPLE_STORED_ITEMS[code] || SAMPLE_STORED_ITEMS.default;
   const estimatedValuationUsd = Math.round(currentWeightGrams * 95);
   const isHighValue = estimatedValuationUsd >= 50000 || occupiedItemCount >= 10;
   const valuation = isHighValue ? Math.max(84500, estimatedValuationUsd) : estimatedValuationUsd;

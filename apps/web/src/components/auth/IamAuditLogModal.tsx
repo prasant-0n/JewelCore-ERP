@@ -30,7 +30,7 @@ import {
   Sparkles,
   Laptop,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 
 export interface IamAuditEventRecord {
@@ -175,12 +175,23 @@ export function IamAuditLogModal({ isOpen, onClose }: IamAuditLogModalProps) {
     setIsLoading(true);
     try {
       const res = await api.get<{ data: IamAuditEventRecord[] }>("/auth/audit-log");
+      if (isStrictApiMode()) {
+        setEvents(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         const liveIds = new Set(res.data.map((r) => r.id));
         const missingFallbacks = FALLBACK_IAM_EVENTS.filter((f) => !liveIds.has(f.id));
         setEvents([...res.data, ...missingFallbacks]);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setEvents([]);
+        toast.error("Failed to Load IAM Security Audit Log", {
+          description: getApiErrorMessage(err, "Audit log API unavailable"),
+        });
+        return;
+      }
       // Fallback already preloaded
     } finally {
       setIsLoading(false);

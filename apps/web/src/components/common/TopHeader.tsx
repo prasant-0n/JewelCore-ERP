@@ -37,7 +37,7 @@ import {
   SheetTrigger,
 } from "../ui/sheet";
 import { SidebarNavList } from "./Sidebar";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 import { getUserRoleTokens } from "../../lib/pbac";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { useHardwareTelemetry } from "../../hooks/useHardwareTelemetry";
@@ -73,7 +73,6 @@ export const PERSONAS = [
     department: "Executive",
     permission: "Full Atelier Access & Corporate Governance",
     email: "rachel.r@jewelcore.internal",
-    token: "mock-jwt-store-manager",
   },
   {
     id: "usr-05",
@@ -83,7 +82,6 @@ export const PERSONAS = [
     department: "Executive",
     permission: "HSM Quorum & Emergency Break-Glass",
     email: "alexander.v@jewelcore.internal",
-    token: "mock-jwt-compliance-officer",
   },
   // 2. Treasury Vault Hub & Master Inventory Intake
   {
@@ -94,7 +92,6 @@ export const PERSONAS = [
     department: "Vault & Treasury",
     permission: "Dual-Key HSM Quorum & Inward GRN Intake",
     email: "vikram.m@jewelcore.internal",
-    token: "mock-jwt-vault-custodian",
   },
   {
     id: "usr-06",
@@ -104,7 +101,6 @@ export const PERSONAS = [
     department: "Vault & Treasury",
     permission: "Armored Consignment Dual-Custody & Seals",
     email: "siddharth.r@jewelcore.internal",
-    token: "mock-jwt-logistics-specialist",
   },
   // 3. Analytical QC & Bureau of Indian Standards Hallmarking
   {
@@ -115,7 +111,6 @@ export const PERSONAS = [
     department: "QC & Assay",
     permission: "XRF Metrology, 4Cs & Tolerance Gates",
     email: "devika.s@jewelcore.internal",
-    token: "mock-jwt-qc-gemologist",
   },
   {
     id: "usr-07",
@@ -125,7 +120,6 @@ export const PERSONAS = [
     department: "QC & Assay",
     permission: "6-Character HUID Laser Registry & AHC Attestation",
     email: "ananya.p@jewelcore.internal",
-    token: "mock-jwt-huid-inspector",
   },
   // 4. Atelier Manufacturing & Karigar Work Orders
   {
@@ -136,7 +130,6 @@ export const PERSONAS = [
     department: "Manufacturing",
     permission: "Production Work Orders & Karigar Job Allocation",
     email: "rajesh.k@jewelcore.internal",
-    token: "mock-jwt-atelier-supervisor",
   },
   {
     id: "usr-09",
@@ -146,7 +139,6 @@ export const PERSONAS = [
     department: "Manufacturing",
     permission: "Mass Balance Metal Reconciliation & Shrinkage Recovery",
     email: "farooq.a@jewelcore.internal",
-    token: "mock-jwt-karigar-artisan",
   },
   // 5. Showroom Retail Salon & POS Billing
   {
@@ -157,7 +149,6 @@ export const PERSONAS = [
     department: "Retail Salon",
     permission: "Sales Invoicing, NIC E-Invoice & E-Way Bill",
     email: "arjun.k@jewelcore.internal",
-    token: "mock-jwt-pos-cashier",
   },
   {
     id: "usr-10",
@@ -167,7 +158,6 @@ export const PERSONAS = [
     department: "Retail Salon",
     permission: "VIP Client Reserves & Gold Savings Schemes",
     email: "priya.m@jewelcore.internal",
-    token: "mock-jwt-vip-director",
   },
   // 6. Bullion Treasury & Statutory Accounting
   {
@@ -178,7 +168,6 @@ export const PERSONAS = [
     department: "Treasury & Tax",
     permission: "Real-Time MCX/LBMA Feeds & Making Charges",
     email: "kavita.n@jewelcore.internal",
-    token: "mock-jwt-bullion-trader",
   },
   {
     id: "usr-12",
@@ -188,7 +177,6 @@ export const PERSONAS = [
     department: "Treasury & Tax",
     permission: "General Ledger, Trial Balance & Form GST ITC-04",
     email: "rohan.d@jewelcore.internal",
-    token: "mock-jwt-tax-controller",
   },
 ];
 
@@ -343,7 +331,7 @@ export function TopHeader({
 
   React.useEffect(() => {
     const syncToken = async () => {
-      if (!api.getToken()) {
+      if (!api.getToken() && !isStrictApiMode()) {
         try {
           const res = await api.post<{ data: { accessToken: string } }>(
             "/auth/persona-token",
@@ -1258,7 +1246,7 @@ export function TopHeader({
 
         {/* Mobile & Tablet Dropdown Command Search Bar Overlay */}
         {isSearchExpanded && (
-          <div className="absolute top-14 left-0 right-0 bg-surface/98 backdrop-blur-md border-b border-surface-border p-3 shadow-2xl z-50 animate-in slide-in-from-top-2 duration-150">
+          <div className="absolute top-14 left-0 right-0 bg-surface border-b border-surface-border p-3 shadow-2xl z-50 animate-in slide-in-from-top-2 duration-150">
             <form
               onSubmit={handleSearchSubmit}
               className="max-w-2xl mx-auto flex items-center gap-2"

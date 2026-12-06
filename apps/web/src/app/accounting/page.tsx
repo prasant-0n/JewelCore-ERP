@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { AppShell } from "../../components/common/AppShell";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   Landmark,
   Scale,
@@ -141,7 +141,17 @@ export default function AccountingLedgerPage() {
 
       const gstRes = await api.get<{ data: GstReturnsData }>("/accounting/gst-returns");
       if (gstRes.data) setGstData(gstRes.data);
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setAccounts([]);
+        setJournals([]);
+        setGstData(null);
+        toast.error("Failed to Load Accounting Ledger", {
+          description: getApiErrorMessage(err, "Accounting API unavailable"),
+        });
+        return;
+      }
+
       // Mock fallback data
       setJournals([
         {
@@ -242,7 +252,10 @@ export default function AccountingLedgerPage() {
           ],
         });
         newEntry = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Fallback mock
         newEntry = {
           id: `jv-${Date.now()}`,

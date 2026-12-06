@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ShieldAlert, AlertTriangle, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, isStrictApiMode } from "../../lib/api";
 import {
   EInvoiceStatus,
   EWayBillStatus,
@@ -65,7 +65,8 @@ export function CancelIrnModal({
           payload,
         );
         updatedInvoice = res.data;
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Fallback local update
         const reasonLabels: Record<string, string> = {
           "1": "Duplicate Entry",

@@ -28,7 +28,7 @@ import { useAuth } from "../../context/AuthContext";
 import { ConsignmentItemData } from "./ConsignmentItemCard";
 import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 
 interface DeSealReceivingModalProps {
   isOpen: boolean;
@@ -174,6 +174,13 @@ export function DeSealReceivingModal({
               notes: incidentNotes || "Inward gate discrepancy dispute logged",
             });
           } catch (apiErr) {
+            if (isStrictApiMode()) {
+              setIsSubmitting(false);
+              toast.error("Transfer Dispute Logging Failed", {
+                description: getApiErrorMessage(apiErr, "Transfers API rejected dispute"),
+              });
+              return;
+            }
             console.warn("[DeSealReceivingModal] Backend receive returned:", apiErr);
           }
         }
@@ -209,6 +216,13 @@ export function DeSealReceivingModal({
               notes: "Clean inward reception verified",
             });
           } catch (apiErr) {
+            if (isStrictApiMode()) {
+              setIsSubmitting(false);
+              toast.error("De-Seal Verification Failed", {
+                description: getApiErrorMessage(apiErr, "Transfers API rejected de-seal"),
+              });
+              return;
+            }
             console.warn("[DeSealReceivingModal] Backend receive returned:", apiErr);
           }
         }

@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { toast } from "sonner";
 
 interface NewShipmentModalProps {
@@ -54,8 +54,19 @@ export function NewShipmentModal({
           if (res.data[0]) {
             setSupplier(res.data[0].name);
           }
+        } else if (isStrictApiMode()) {
+          setSuppliersList([]);
+          setSupplier("");
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setSuppliersList([]);
+          setSupplier("");
+          toast.error("Failed to Load Approved Bullion Suppliers", {
+            description: getApiErrorMessage(err, "Procurement API unavailable"),
+          });
+          return;
+        }
         // Keep fallback suppliers
       }
     }

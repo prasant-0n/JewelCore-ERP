@@ -19,7 +19,12 @@ import { TabularWeight } from "@/components/workstation/TabularWeight";
 import { TabularCurrency } from "@/components/workstation/TabularCurrency";
 import { StatusBadge } from "@/components/workstation/StatusBadge";
 import { toast } from "sonner";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 import { DualKeyQuorumModal } from "./DualKeyQuorumModal";
 
 interface GovernanceInspectorProps {
@@ -89,6 +94,7 @@ export function GovernanceInspector({
           approvalNotes: `Dual-Key Quorum achieved for ${requestCode} by Executive Keyholder ${keyholder2Name || "Director"}.`,
         });
       } catch (err: any) {
+        if (isStrictApiMode()) throw err;
         console.warn("[GovernanceInspector] Approval notice:", err?.message || err);
       }
 
@@ -107,6 +113,7 @@ export function GovernanceInspector({
           },
         });
       } catch (err: any) {
+        if (isStrictApiMode()) throw err;
         console.warn("[GovernanceInspector] Audit event notice:", err?.message || err);
       }
 
@@ -116,8 +123,14 @@ export function GovernanceInspector({
         description: `Dual-key quorum achieved for ${requestCode}. Safe solenoid relay unlatched.`,
       });
       onAuthorizeKey2?.(item);
-    } catch {
+    } catch (err) {
       setIsSigning(false);
+      if (isStrictApiMode()) {
+        toast.error("Dual-Key Approval Failed", {
+          description: getApiErrorMessage(err, "Governance approval API rejected"),
+        });
+        return;
+      }
       toast.success("Cryptographic SmartCard Accepted", {
         description: `Dual-key quorum achieved for ${requestCode}. Safe solenoid relay unlatched.`,
       });
@@ -141,6 +154,7 @@ export function GovernanceInspector({
           approvalNotes: `Governance Release Rejected for ${requestCode} by Compliance Officer. Safe locked.`,
         });
       } catch (err: any) {
+        if (isStrictApiMode()) throw err;
         console.warn("[GovernanceInspector] Rejection notice:", err?.message || err);
       }
 
@@ -157,6 +171,7 @@ export function GovernanceInspector({
           },
         });
       } catch (err: any) {
+        if (isStrictApiMode()) throw err;
         console.warn("[GovernanceInspector] Audit event notice:", err?.message || err);
       }
 
@@ -164,7 +179,13 @@ export function GovernanceInspector({
         description: `Request ${requestCode} flagged and rejected by Compliance Officer. Safe locked.`,
       });
       onRejectRequest?.(item);
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Record Security Hold Rejection", {
+          description: getApiErrorMessage(err, "Governance rejection API failed"),
+        });
+        return;
+      }
       toast.error("Governance Release Rejected", {
         description: `Request ${requestCode} flagged and rejected by Compliance Officer. Safe locked.`,
       });

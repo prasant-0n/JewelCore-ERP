@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { AppShell } from "../../components/common/AppShell";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   Hammer,
   Gem,
@@ -359,6 +359,12 @@ export default function ManufacturingPage() {
           api.get<{ success: boolean; data: Karigar[] }>("/manufacturing/karigars"),
           api.get<{ success: boolean; data: BomRecipe[] }>("/manufacturing/boms"),
         ]);
+        if (isStrictApiMode()) {
+          setJobs(Array.isArray(jobsRes?.data) ? jobsRes.data : []);
+          setKarigars(Array.isArray(karigarsRes?.data) ? karigarsRes.data : []);
+          setBoms(Array.isArray(bomsRes?.data) ? bomsRes.data : []);
+          return;
+        }
         if (jobsRes?.data && Array.isArray(jobsRes.data) && jobsRes.data.length > 0) {
           const apiJobNums = new Set(jobsRes.data.map((j) => j.jobNumber));
           const missingJobs = DEFAULT_JOBS.filter((j) => !apiJobNums.has(j.jobNumber));
@@ -374,7 +380,16 @@ export default function ManufacturingPage() {
           const missingBoms = DEFAULT_BOMS.filter((b) => !apiBomCodes.has(b.bomCode));
           setBoms([...bomsRes.data, ...missingBoms]);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setJobs([]);
+          setKarigars([]);
+          setBoms([]);
+          toast.error("Failed to Load Manufacturing Atelier", {
+            description: getApiErrorMessage(err, "Manufacturing API unavailable"),
+          });
+          return;
+        }
         // graceful offline fallback
       }
     }
@@ -411,7 +426,13 @@ export default function ManufacturingPage() {
     const nextStage = CRAFTING_STAGES[currentIndex + 1] as ManufacturingJob["stage"];
     try {
       await api.patch(`/manufacturing/jobs/${job.id}/stage`, { stage: nextStage });
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Advance Job Stage", {
+          description: getApiErrorMessage(err, "Manufacturing stage update rejected"),
+        });
+        return;
+      }
       // offline fallback
     }
 
@@ -455,7 +476,13 @@ export default function ManufacturingPage() {
         returnedScrapMetalGrams: scrap,
         notes: returnNotes,
       });
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Record Artisan Return", {
+          description: getApiErrorMessage(err, "Return reconciliation request failed"),
+        });
+        return;
+      }
       // offline fallback
     }
 
@@ -533,7 +560,13 @@ export default function ManufacturingPage() {
         newJob.id = res.data.id;
         newJob.jobNumber = res.data.jobNumber;
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        toast.error("Failed to Issue Job Card", {
+          description: getApiErrorMessage(err, "Job card issuance request failed"),
+        });
+        return;
+      }
       // offline fallback
     }
 

@@ -31,7 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 
 const INITIAL_SCRAP_BATCHES: ScrapBatchGroupData[] = [
   {
@@ -198,9 +198,23 @@ export default function ReturnsRefiningPage() {
             ]);
             setSelectedItem(liveItems[0]);
             setSelectedBatchTitle("Live Database Old Gold Buyback Ledger");
+          } else if (isStrictApiMode()) {
+            setBatches([]);
+            setSelectedItem(null);
           }
+        } else if (isStrictApiMode()) {
+          setBatches([]);
+          setSelectedItem(null);
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) {
+          setBatches([]);
+          setSelectedItem(null);
+          toast.error("Failed to Load Old Gold Buyback Ledger", {
+            description: getApiErrorMessage(err, "Buybacks API unavailable"),
+          });
+          return;
+        }
         // Fallback to initial seed items
       }
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { api } from "../lib/api";
+import { api, isStrictApiMode } from "../lib/api";
 
 export interface TelemetryScaleData {
   deviceId: string;
@@ -285,7 +285,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
 
     try {
       await api.post("/telemetry/scale/tare");
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) throw err;
       // Offline fallback: update local state directly
       setScaleData((prev) => ({
         ...prev,
@@ -304,7 +305,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
 
     try {
       await api.post("/telemetry/rfid/sweep", { trayId });
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) throw err;
       // Offline fallback
       setLastRfidSweep({
         trayId,
@@ -323,7 +325,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
 
     try {
       await api.post("/telemetry/scale/simulate", { grams });
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) throw err;
       setScaleData((prev) => ({
         ...prev,
         weightGrams: grams,
@@ -340,7 +343,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
 
     try {
       await api.post("/telemetry/scale/sync-all");
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) throw err;
       setScaleData((prev) => ({
         ...prev,
         isStable: true,
@@ -377,7 +381,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
           });
           return res.data;
         }
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) throw err;
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({ action: "sync_bullion" }));
         }
@@ -400,7 +405,8 @@ export function useHardwareTelemetry(): UseHardwareTelemetryResult {
 
       try {
         await api.post("/telemetry/governance/dual-sign", event);
-      } catch {
+      } catch (err) {
+        if (isStrictApiMode()) throw err;
         setQuorumData({
           key1Signed: true,
           key2Signed: event.keyNumber === 2 ? true : false,

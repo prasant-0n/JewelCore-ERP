@@ -14,7 +14,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { api, DEFAULT_STORE_ID } from "../../lib/api";
+import {
+  api,
+  DEFAULT_STORE_ID,
+  getApiErrorMessage,
+  isStrictApiMode,
+} from "../../lib/api";
 
 interface NewBuybackModalProps {
   isOpen: boolean;
@@ -123,6 +128,13 @@ export function NewBuybackModal({
       onClose();
       onCreated?.(newItem, targetBatchId);
     } catch (apiErr: any) {
+      if (isStrictApiMode()) {
+        setIsSubmitting(false);
+        toast.error("Failed to Record Old Gold Buyback", {
+          description: getApiErrorMessage(apiErr, "Buybacks API request failed"),
+        });
+        return;
+      }
       console.warn(
         "[NewBuybackModal] Live API unavailable or error, falling back to local evaluation:",
         apiErr,

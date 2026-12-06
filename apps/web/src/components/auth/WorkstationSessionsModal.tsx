@@ -22,7 +22,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 
@@ -101,6 +101,10 @@ export function WorkstationSessionsModal({
     setIsLoading(true);
     try {
       const res = await api.get<{ data: WorkstationSession[] }>("/auth/sessions");
+      if (isStrictApiMode()) {
+        setSessions(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         const liveStations = new Set(res.data.map((s) => s.stationId));
         const missingFallbacks = INITIAL_MOCK_SESSIONS.filter(
@@ -108,7 +112,14 @@ export function WorkstationSessionsModal({
         );
         setSessions([...res.data, ...missingFallbacks]);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setSessions([]);
+        toast.error("Failed to Load Active Workstation Sessions", {
+          description: getApiErrorMessage(err, "Sessions API unavailable"),
+        });
+        return;
+      }
       // Use client-side fallback session list if offline
     } finally {
       setIsLoading(false);
@@ -126,7 +137,8 @@ export function WorkstationSessionsModal({
     try {
       try {
         await api.delete(`/auth/sessions/${sessionId}`);
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Fallback for offline UI demo
       }
 
@@ -148,7 +160,8 @@ export function WorkstationSessionsModal({
     try {
       try {
         await api.post("/auth/sessions/revoke-others");
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) throw innerErr;
         // Fallback for offline UI demo
       }
 

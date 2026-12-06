@@ -26,7 +26,7 @@ import {
   Scale,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import {
   GoldPurityGrade,
   HuidStatus,
@@ -156,10 +156,21 @@ export function BisHuidRegistryModal({
     setIsLoading(true);
     try {
       const res = await api.get<{ data: HuidRecord[] }>("/qc/huid");
+      if (isStrictApiMode()) {
+        setRecords(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         setRecords(res.data);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setRecords([]);
+        toast.error("Failed to Load BIS HUID Registry", {
+          description: getApiErrorMessage(err, "HUID API unavailable"),
+        });
+        return;
+      }
       // Offline fallback
     } finally {
       setIsLoading(false);

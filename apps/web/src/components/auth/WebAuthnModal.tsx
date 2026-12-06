@@ -27,7 +27,7 @@ import {
   Cpu,
   Lock,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, getApiErrorMessage, isStrictApiMode } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import {
   shouldAttemptNativeWebAuthn,
@@ -94,6 +94,10 @@ export function WebAuthnModal({ isOpen, onClose }: WebAuthnModalProps) {
     setIsLoading(true);
     try {
       const res = await api.get<{ data: EnrolledPasskey[] }>("/auth/passkeys");
+      if (isStrictApiMode()) {
+        setPasskeys(Array.isArray(res.data) ? res.data : []);
+        return;
+      }
       if (res.data && Array.isArray(res.data) && res.data.length > 0) {
         const liveNames = new Set(res.data.map((p) => p.name));
         const missingFallbacks = FALLBACK_PASSKEYS.filter((p) => !liveNames.has(p.name));
@@ -101,7 +105,14 @@ export function WebAuthnModal({ isOpen, onClose }: WebAuthnModalProps) {
       } else {
         setPasskeys(FALLBACK_PASSKEYS);
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setPasskeys([]);
+        toast.error("Failed to Load Enrolled Passkeys", {
+          description: getApiErrorMessage(err, "Passkeys API unavailable"),
+        });
+        return;
+      }
       setPasskeys(FALLBACK_PASSKEYS);
     } finally {
       setIsLoading(false);
@@ -189,7 +200,10 @@ export function WebAuthnModal({ isOpen, onClose }: WebAuthnModalProps) {
           if (res.data) {
             registeredKey = res.data;
           }
-        } catch {
+        } catch (innerErr) {
+          if (isStrictApiMode()) {
+            throw innerErr;
+          }
           // Offline standalone fallback
         }
 
@@ -230,7 +244,10 @@ export function WebAuthnModal({ isOpen, onClose }: WebAuthnModalProps) {
     try {
       try {
         await api.delete(`/auth/passkeys/${passkeyId}`);
-      } catch {
+      } catch (innerErr) {
+        if (isStrictApiMode()) {
+          throw innerErr;
+        }
         // Ignore API offline in mock mode
       }
 
@@ -295,8 +312,27 @@ export function WebAuthnModal({ isOpen, onClose }: WebAuthnModalProps) {
           return;
         }
       }
-    } catch {
+    } catch (err) {
+      if (isStrictApiMode()) {
+        setTestingKeyId(null);
+        toast.error("FIDO2 Assertion Failed", {
+          description: getApiErrorMessage(
+            err,
+            "Unable to verify hardware passkey challenge against server.",
+          ),
+        });
+        return;
+      }
       // Fall back cleanly if offline or if demo key lacks an attached hardware private key
+    }
+
+    if (isStrictApiMode()) {
+      setTestingKeyId(null);
+      toast.error("Hardware Key Private Credential Unavailable", {
+        description:
+          "Local resident signing key not present on this device in strict mode.",
+      });
+      return;
     }
 
     setTimeout(() => {
